@@ -43,6 +43,7 @@ export default function PaymentsPage() {
             Manage and record rent payments from tenants.
           </p>
         </div>
+        <Link className="text-sm font-medium underline" href="/dashboard/rent">Rent register</Link>
         <Link href="/dashboard/payments/new">
           <Button>
             <Plus className="mr-2 h-4 w-4" /> Record Payment

@@ -11,7 +11,8 @@ router.use(roleAuthorize('admin', 'senior_agent'));
 router.get('/fields', migrationsController.fields);
 router.get('/template', migrationsController.template);
 router.post('/preview', migrationsController.preview);
-router.post('/commit', migrationsController.commit);
-router.post('/summary-email', migrationsController.sendSummaryEmail);
+router.post('/compare', migrationsController.compare);
+router.post('/commit', roleAuthorize('admin'), migrationsController.commit);
+router.post('/summary-email', roleAuthorize('admin'), migrationsController.sendSummaryEmail);
 
 export default router;

@@ -86,10 +86,10 @@ export function NavMain({ items }: NavMainProps) {
 
   const isItemActive = (item: NavMainItem) => {
     if (hasSubItems(item)) {
-      return item.subItems.some((sub) => path.startsWith(sub.url));
+      return item.subItems.some((sub) => (path === sub.url || path.startsWith(sub.url + '/')));
     }
     // Use startsWith so /dashboard/properties/123 still highlights the Properties item
-    return path.startsWith(item.url);
+    return path === item.url || path.startsWith(item.url + '/');
   };
 
   const isSubItemActive = (url: string) => {
@@ -97,7 +97,7 @@ export function NavMain({ items }: NavMainProps) {
   };
 
   const isSubmenuOpen = (item: NavMainParentItem) => {
-    return item.subItems.some((sub) => path.startsWith(sub.url));
+    return item.subItems.some((sub) => (path === sub.url || path.startsWith(sub.url + '/')));
   };
 
   return (

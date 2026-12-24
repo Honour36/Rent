@@ -1,3 +1,4 @@
+import { classifyMonthCell, compareRegister, Comparison, key, parseDate, parseMoney, periods } from './rental-register';
 import * as XLSX from 'xlsx';
 import { prisma } from '../db/prisma';
 import { TokenPayload } from '../middleware/auth.middleware';
@@ -22,6 +23,8 @@ export interface ParsedPreview {
   rows: unknown[][];
   totalRows: number;
   sheetName: string;
+  sheetNames: string[];
+  rowNumbers: number[];
   warnings: string[];
 }
 
@@ -69,14 +72,6 @@ function cellText(row: unknown[], mapping: Record<number, MigrationField | null>
   return String(raw).trim();
 }
 
-function parseMoney(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === '') return null;
-  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : null;
-  const cleaned = String(raw).replace(/[^0-9.]/g, '');
-  const n = parseFloat(cleaned);
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
 function normalizeZimPhone(str: string): string {
   // Any country code already present (+263, +27, +44, +91, whatever) means
   // leave it alone - only bare local-format numbers (no + at all) get the
@@ -101,31 +96,8 @@ function parsePhone(raw: unknown): string | undefined {
   return str ? normalizeZimPhone(str) : undefined;
 }
 
-function parseDate(raw: unknown): Date | null {
-  if (raw === null || raw === undefined || raw === '') return null;
-  if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
-
-  const str = String(raw).trim();
-  if (!str) return null;
-
-  // ISO string (what a genuine Date survives a JSON round-trip as, on the
-  // commit request coming back from the frontend after preview).
-  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-    const iso = new Date(str);
-    if (!isNaN(iso.getTime())) return iso;
-  }
-
-  // D/M/YYYY or D/M/YY - the format used when someone types a date by hand
-  // here, including invalid-but-common typos like "31/9/2022" (September
-  // has 30 days) - roll those forward rather than reject a whole row over it.
-  const match = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if (match) {
-    const [, d, m, y] = match;
-    const year = y.length === 2 ? Number(y) + 2000 : Number(y);
-    const date = new Date(year, Number(m) - 1, Number(d));
-    if (!isNaN(date.getTime())) return date;
-  }
-  return null;
+function isVacancyMarker(value: string): boolean {
+  return /^(vacant|out|none|-|n\/?a)$/i.test(value.trim());
 }
 
 function parsePropertyType(raw: unknown): 'residential' | 'commercial' {
@@ -136,56 +108,28 @@ function parseCurrency(raw: unknown): 'USD' | 'ZiG' {
   return normalizeHeader(String(raw ?? '')) === 'ZIG' ? 'ZiG' : 'USD';
 }
 
-// ─── Monthly payment grid classification ────────────────────────────────────
-//
-// A blank cell means rent wasn't paid that month - it's not "no data", it's
-// a confirmed arrear. "paid" means the full rent amount was paid. A number
-// means that specific amount was paid against the full rent (a partial
-// payment if it's less than the rent amount). "vacant"/"out" mean the unit
-// had no tenant from that point - not a payment at all.
-
-type MonthCellStatus =
-  | { kind: 'paid'; amount: number }
-  | { kind: 'partial'; amount: number }
-  | { kind: 'unpaid' }
-  | { kind: 'vacant' };
-
-function classifyMonthCell(raw: unknown, rentAmount: number | null): MonthCellStatus {
-  if (raw === null || raw === undefined) return { kind: 'unpaid' };
-  const str = String(raw).trim();
-  if (str === '' || str === '-' || str === '--') return { kind: 'unpaid' };
-
-  const normalized = normalizeHeader(str);
-  if (normalized === 'VACANT' || normalized === 'OUT') return { kind: 'vacant' };
-  if (normalized === 'PAID' || normalized === 'P') {
-    return rentAmount ? { kind: 'paid', amount: rentAmount } : { kind: 'unpaid' };
-  }
-
-  const amount = parseMoney(raw);
-  if (amount !== null) {
-    return rentAmount && amount >= rentAmount ? { kind: 'paid', amount } : { kind: 'partial', amount };
-  }
-  return { kind: 'unpaid' };
-}
-
 /** Best-guess year for a sheet's month columns, from the sheet name or any
  * title text above the header row (e.g. "list 2025", "RENTAL LIST 2024"). */
-function inferYear(sheetName: string, titleRows: unknown[][]): number {
-  const fromName = sheetName.match(/(20\d{2})/);
-  if (fromName) return Number(fromName[1]);
+function inferYear(sheetName: string, titleRows: unknown[][]): number | null {
+  const years = (text: string): number | null => {
+    const matches = text.match(/20\d{2}/g);
+    return matches?.length ? Number(matches[matches.length - 1]) : null;
+  };
+  const fromName = years(sheetName);
+  if (fromName) return fromName;
   for (const row of titleRows) {
     for (const cell of row) {
-      const match = String(cell ?? '').match(/(20\d{2})/);
-      if (match) return Number(match[1]);
+      const year = years(String(cell ?? ''));
+      if (year) return year;
     }
   }
-  return new Date().getFullYear();
+  return null;
 }
 
 // ─── Parsing an uploaded file into a previewable, editable shape ────────────
 
 export class MigrationsService {
-  parseFile(buffer: Buffer, _filename: string): ParsedPreview {
+  parseFile(buffer: Buffer, _filename: string, requestedSheet?: string): ParsedPreview {
     let workbook: XLSX.WorkBook;
     try {
       workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
@@ -193,36 +137,35 @@ export class MigrationsService {
       throw new AppError('Could not read this file. Please upload a valid .xlsx or .csv file.', 400);
     }
 
-    // A workbook can have several sheets (chart sheets, old years, etc, as
-    // seen in real agency exports) - pick whichever sheet's first ~10 rows
-    // score the most header-alias matches, since that's almost certainly
-    // the actual data sheet.
-    let best: { sheetName: string; rows: unknown[][]; headerRowIndex: number; score: number } | null = null;
-
+    const sheets = [];
     for (const sheetName of workbook.SheetNames) {
       const sheet = workbook.Sheets[sheetName];
-      if (!sheet || !sheet['!ref']) continue; // chart sheets etc have no cell grid
-      const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, blankrows: false });
-      if (rows.length === 0) continue;
-
-      for (let i = 0; i < Math.min(10, rows.length); i++) {
-        const row = rows[i];
-        const score = row.filter(c => matchHeaderToField(String(c ?? ''))).length;
-        if (!best || score > best.score) {
-          best = { sheetName, rows, headerRowIndex: i, score };
-        }
-      }
+      if (!sheet?.['!ref']) continue;
+      const range = XLSX.utils.decode_range(sheet['!ref']);
+      const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, blankrows: true });
+      const headers = rows.slice(0, 10).map((row, i) => {
+        const fields = new Set(row.map(c => matchHeaderToField(String(c ?? ''))).filter(Boolean));
+        return { i, score: fields.size, register: fields.has('property_address') && fields.has('owner_name') };
+      }).sort((a, b) => Number(b.register) - Number(a.register) || b.score - a.score);
+      const header = headers[0];
+      if (!header || header.score < 2) continue;
+      const year = inferYear(sheetName, rows.slice(0, header.i));
+      sheets.push({ sheetName, rows, header, year, offset: range.s.r });
     }
-
-    if (!best || best.score < 2) {
-      throw new AppError(
-        'Could not find a recognizable header row in this file. Make sure it has column headers like "PROPERTY ADDRESS" and "LESSOR" - see the template for reference.',
-        422
-      );
-    }
-
-    const headerRow = best.rows[best.headerRowIndex].map(h => String(h ?? '').trim());
-    const dataRows = best.rows.slice(best.headerRowIndex + 1).filter(r => r.some(c => String(c ?? '').trim() !== ''));
+    // A historical register may have extra optional columns. Prefer the newest
+    // dated register with both required fields, and let the user switch sheets.
+    sheets.sort((a, b) => Number(b.header.register) - Number(a.header.register)
+      || (b.year ?? 0) - (a.year ?? 0) || b.header.score - a.header.score);
+    const best = requestedSheet ? sheets.find(s => s.sheetName === requestedSheet) : sheets[0];
+    if (!best) throw new AppError('No usable sheet. Check the property address and owner headers.', 422);
+    const headerRow = Array.from(best.rows[best.header.i], h => String(h ?? '').trim());
+    const dataRows: unknown[][] = [];
+    const rowNumbers: number[] = [];
+    best.rows.forEach((row, i) => {
+      if (i <= best.header.i || !row.some(c => c !== 0 && String(c ?? '').trim())) return;
+      dataRows.push(row);
+      rowNumbers.push(best.offset + i + 1);
+    });
 
     const mapping: Record<number, MigrationField | null> = {};
     const usedFields = new Set<MigrationField>();
@@ -261,9 +204,10 @@ export class MigrationsService {
       const m = matchMonthColumn(h);
       if (m) monthMapping[i] = m;
     });
-    const inferredYear = inferYear(best.sheetName, best.rows.slice(0, best.headerRowIndex));
+    const inferredYear = best.year ?? new Date().getFullYear();
+    if (sheets.length > 1) warnings.push('This workbook contains several registers. Check the selected sheet and year.');
     if (Object.keys(monthMapping).length > 0) {
-      warnings.push(`Detected monthly payment columns for ${inferredYear} - "paid" or an amount means rent was paid that month, blank means it wasn't (counted as an arrear).`);
+      warnings.push(`Check the ${inferredYear} payments. Blanks do not establish arrears. Mixed amounts need review.`);
     }
 
     return {
@@ -274,21 +218,52 @@ export class MigrationsService {
       rows: dataRows,
       totalRows: dataRows.length,
       sheetName: best.sheetName,
+      sheetNames: sheets.map(sheet => sheet.sheetName),
+      rowNumbers,
       warnings,
     };
   }
 
-  // ─── Find-or-create helpers - owner and tenant still match/reuse existing
-  // records (that's a real relationship: the same person legitimately owns
-  // or rents more than one property in this data). Properties do NOT -
-  // every spreadsheet row is imported as its own independent Property +
-  // Unit, even when the address text is identical to another row (e.g. 4
-  // separate rows for "21568 Budiriro Cabs 1/2/3/4", or 6 rows for
-  // different flats at "Prospect"). Matching properties by address used to
-  // fold rows like that into one Property with multiple Units, which
-  // undercounts what the spreadsheet actually says exists - the source
-  // file is the source of truth, imported as-is, not de-duplicated by a
-  // guess at which addresses "sound the same". ───────────────────────────
+  async compare(
+    rows: unknown[][], mapping: Record<number, MigrationField | null>,
+    monthMapping: Record<number, number>, year: number, rowNumbers: number[], user: TokenPayload
+  ): Promise<Comparison[]> {
+    const account_id = user.accountId;
+    const now = new Date();
+    const calendar = periods(monthMapping, year).filter(p => Date.UTC(p.year, p.month - 1) <= now.getTime());
+    const accountUsers = await prisma.user.findMany({ where: { account_id }, select: { id: true } });
+    const properties = await prisma.property.findMany({
+      where: { account_id, owner: { account_id } },
+      select: {
+        name: true, address: true, owner: { select: { full_name: true } },
+        units: { where: { account_id }, select: {
+          tenancies: { where: { account_id, status: 'active', tenant: { account_id } }, select: {
+            tenant: { select: { full_name: true } }, rent_amount: true, currency: true,
+            lease_start: true, lease_end: true,
+            payments: {
+              where: { account_id, voided_at: null, payment_type: 'rent', period_year: { in: [year - 1, year] } },
+              select: {
+                period_year: true, period_month: true, amount_paid: true, currency: true,
+                recorded_by: true, reference: true,
+                receipts: { where: { account_id }, select: { receipt_number: true } },
+              },
+            },
+          } },
+        } },
+      },
+    });
+    return compareRegister(rows.map((row, i) => {
+      const rent = parseMoney(cellRaw(row, mapping, 'rent_amount'));
+      const tenant = cellText(row, mapping, 'tenant_name');
+      return {
+        row: rowNumbers[i], address: cellText(row, mapping, 'property_address'),
+        owner: cellText(row, mapping, 'owner_name'), tenant: isVacancyMarker(tenant) ? '' : tenant,
+        currency: parseCurrency(cellRaw(row, mapping, 'currency')), rent,
+        expiry: cellText(row, mapping, 'lease_end'), start: cellText(row, mapping, 'lease_start'),
+        months: calendar.map(p => ({ ...p, status: classifyMonthCell(row[p.colIndex], rent) })),
+      };
+    }), properties, new Set(accountUsers.map(u => u.id)));
+  }
 
   private async findOrCreateOwner(
     tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
@@ -302,8 +277,13 @@ export class MigrationsService {
     if (phone) or.push({ phone });
     if (or.length === 0) or.push({ full_name: { equals: name, mode: 'insensitive' } });
 
-    const existing = await tx.owner.findFirst({ where: { account_id: accountId, OR: or }, select: { id: true } });
-    if (existing) return { id: existing.id, created: false };
+    const matches = await tx.owner.findMany({
+      where: { account_id: accountId, OR: or }, take: 2, select: { id: true, full_name: true },
+    });
+    if (matches.length > 1 || (matches[0] && key(matches[0].full_name) !== key(name))) {
+      throw new AppError('Check the owner name and contact. Several records match or the name differs.',409);
+    }
+    if (matches[0]) return { id: matches[0].id, created: false };
 
     const created = await tx.owner.create({
       data: { account_id: accountId, full_name: name, phone, email },
@@ -342,8 +322,13 @@ export class MigrationsService {
     if (phone) or.push({ phone });
     if (or.length === 0) or.push({ full_name: { equals: name, mode: 'insensitive' } });
 
-    const existing = await tx.tenant.findFirst({ where: { account_id: accountId, OR: or }, select: { id: true } });
-    if (existing) return { id: existing.id, created: false };
+    const matches = await tx.tenant.findMany({
+      where: { account_id: accountId, OR: or }, take: 2, select: { id: true, full_name: true },
+    });
+    if (matches.length > 1 || (matches[0] && key(matches[0].full_name) !== key(name))) {
+      throw new AppError('Check the tenant name and contact. Several records match or the name differs.',409);
+    }
+    if (matches[0]) return { id: matches[0].id, created: false };
 
     const created = await tx.tenant.create({ data: { account_id: accountId, full_name: name, phone, email } });
     return { id: created.id, created: true };
@@ -354,7 +339,9 @@ export class MigrationsService {
     mapping: Record<number, MigrationField | null>,
     monthMapping: Record<number, number>,
     year: number,
-    user: TokenPayload
+    user: TokenPayload,
+    rowNumbers?: number[],
+    importPayments = false
   ): Promise<CommitSummary> {
     const summary: CommitSummary = {
       ownersCreated: 0, ownersMatched: 0,
@@ -367,24 +354,12 @@ export class MigrationsService {
     const now = new Date();
     let rowsNeedingReview = 0;
 
-    // Month columns in chronological order, resolving each to a concrete
-    // (year, month) - handles a sheet whose first column is December
-    // belonging to the *previous* year (seen in real agency exports that
-    // start their financial-year sheet on Dec of the prior year).
-    const monthColumns = Object.entries(monthMapping)
-      .map(([colIndex, monthNum]) => ({ colIndex: Number(colIndex), monthNum }))
-      .sort((a, b) => a.colIndex - b.colIndex);
-    let resolvedYear = year;
-    let prevMonthNum = 0;
-    const monthPeriods = monthColumns.map(({ colIndex, monthNum }, i) => {
-      if (i === 0 && monthNum === 12) resolvedYear = year - 1;
-      else if (monthNum < prevMonthNum) resolvedYear = year;
-      prevMonthNum = monthNum;
-      return { colIndex, month: monthNum, year: resolvedYear };
-    });
+    const monthPeriods = periods(monthMapping, year);
+    const createdHere = new Set<string>();
+    const imported = new Set<string>();
 
     for (let i = 0; i < rows.length; i++) {
-      const rowNum = i + 1;
+      const rowNum = rowNumbers?.[i] ?? i + 1;
       const row = rows[i];
       const warnings: string[] = [];
       let needsReview = false;
@@ -405,12 +380,28 @@ export class MigrationsService {
       // "VACANT" typed directly in the tenant name column, instead of a
       // month cell, also means no current tenant.
       const tenantNameRaw = cellText(row, mapping, 'tenant_name');
-      const tenantNameIsVacancyMarker = ['VACANT', 'NONE', '-', 'N/A'].includes(normalizeHeader(tenantNameRaw));
+      const tenantNameIsVacancyMarker = isVacancyMarker(tenantNameRaw);
       const tenantName = tenantNameIsVacancyMarker ? '' : tenantNameRaw;
 
+      const counts = { ...summary, results: summary.results.length, rowsNeedingReview };
+      const identity = JSON.stringify([key(address), key(tenantName)]);
       try {
-        // eslint-disable-next-line no-await-in-loop
-        await prisma.$transaction(async (tx) => {
+        // Recheck inside the transaction so concurrent uploads and retries
+        // cannot clone an existing address. Distinct units in this batch
+        // remain independent properties, even with an identical address.
+        const createdId = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${user.accountId}::uuid FOR UPDATE`;
+          const actor = await tx.user.findFirst({
+            where: { id: user.sub, account_id: user.accountId, is_active: true, role: 'admin' }, select: { id: true },
+          });
+          if (!actor) throw new AppError('Current user is not active in this account.', 403);
+          const prior = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM properties WHERE account_id = ${user.accountId}::uuid AND
+              (lower(btrim(regexp_replace(address, '[[:space:]]+', ' ', 'g'))) = ${key(address)}
+               OR lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${key(address)})`;
+          if (imported.has(identity) || prior.some(p => !createdHere.has(p.id))) {
+            throw new AppError('Address already exists or the row is repeated. Compare the register before adding another unit.', 409);
+          }
           const owner = await this.findOrCreateOwner(
             tx, user.accountId, ownerName, parsePhone(cellRaw(row, mapping, 'owner_phone')), cellText(row, mapping, 'owner_email') || undefined
           );
@@ -439,15 +430,21 @@ export class MigrationsService {
           // occupied or vacant, and (b) import a Payment for each month
           // that was actually paid (in part or in full).
           const monthStatuses = monthPeriods
-            .filter(p => p.year < now.getFullYear() || (p.year === now.getFullYear() && p.month <= now.getMonth() + 1))
+            .filter(p => Date.UTC(p.year, p.month - 1) <= now.getTime())
             .map(p => ({ ...p, status: classifyMonthCell(row[p.colIndex], rentAmount) }));
 
-          // A blank cell before any real activity means "not yet a tenant /
-          // not yet under management" - not an arrear. The first month
-          // that actually shows a payment is the closest thing to a real
-          // lease start date this data has.
-          const firstPaymentSignal = monthStatuses.find(m => m.status.kind === 'paid' || m.status.kind === 'partial');
-          const lastNonBlank = [...monthStatuses].reverse().find(m => m.status.kind !== 'unpaid');
+          // The named tenant may only have moved in after the last vacancy.
+          for (const m of monthStatuses) {
+            if (m.status.kind === 'review') warnings.push(`Skipped unclear payment for ${m.year}-${m.month}. Check the source cell.`);
+          }
+          const lastVacancy = monthStatuses.reduce((last, m, index) => m.status.kind === 'vacant' ? index : last, -1);
+          const currentMonths = monthStatuses.slice(lastVacancy + 1);
+          if (monthStatuses.slice(0, lastVacancy + 1).some(m => 'amount' in m.status)) {
+            warnings.push('Payments before a vacancy need a separate tenancy and were skipped.');
+          }
+          if (warnings.length) needsReview = true;
+          const firstPaymentSignal = currentMonths.find(m => m.status.kind === 'paid' || m.status.kind === 'partial');
+          const lastNonBlank = [...monthStatuses].reverse().find(m => 'amount' in m.status || m.status.kind === 'vacant');
 
           // NOTE: a trailing run of blank months used to also mark a unit
           // vacant here, on the theory that "blank after paid means the
@@ -473,13 +470,16 @@ export class MigrationsService {
             tenant.created ? summary.tenantsCreated++ : summary.tenantsMatched++;
             if (!parsePhone(cellRaw(row, mapping, 'tenant_phone'))) needsReview = true;
 
-            const activeTenancy = await tx.tenancy.findFirst({ where: { unit_id: property.unitId, status: 'active' }, select: { id: true } });
+            const activeTenancy = await tx.tenancy.findFirst({ where: { account_id: user.accountId, unit_id: property.unitId, status: 'active' }, select: { id: true } });
             let tenancyId = activeTenancy?.id;
 
             if (!activeTenancy && rentAmount) {
               let leaseStart = parseDate(cellRaw(row, mapping, 'lease_start'));
+              if (!leaseStart && cellText(row, mapping, 'lease_start')) {
+                throw new AppError('Invalid lease start. Check the original lease.', 422);
+              }
               if (!leaseStart && firstPaymentSignal) {
-                leaseStart = new Date(firstPaymentSignal.year, firstPaymentSignal.month - 1, 1);
+                leaseStart = new Date(Date.UTC(firstPaymentSignal.year, firstPaymentSignal.month - 1, 1));
                 warnings.push(`No lease start date in the spreadsheet - inferred ${leaseStart.toLocaleDateString('en-GB')} from the first month with a recorded payment. Confirm this against the tenant's actual lease.`);
                 needsReview = true;
               } else if (!leaseStart) {
@@ -488,6 +488,13 @@ export class MigrationsService {
                 needsReview = true;
               }
               const leaseEnd = parseDate(cellRaw(row, mapping, 'lease_end'));
+              if ((!leaseEnd && cellText(row, mapping, 'lease_end')) || (leaseEnd && leaseEnd < leaseStart)) {
+                throw new AppError('Missing or inconsistent lease dates. Verify the original lease.', 422);
+              }
+              if (importPayments && currentMonths.some(m => 'amount' in m.status && (
+                Date.UTC(m.year, m.month, 1) <= leaseStart.getTime() ||
+                (leaseEnd && Date.UTC(m.year, m.month - 1, 1) > leaseEnd.getTime())
+              ))) throw new AppError('A payment falls outside the lease. Verify the dates before importing.', 422);
               const depositAmount = parseMoney(cellRaw(row, mapping, 'deposit_amount'));
 
               const newTenancy = await tx.tenancy.create({
@@ -495,10 +502,9 @@ export class MigrationsService {
                   account_id: user.accountId, unit_id: property.unitId, tenant_id: tenant.id,
                   lease_start: leaseStart, lease_end: leaseEnd, rent_amount: rentAmount, currency,
                   deposit_amount: depositAmount, status: 'active',
-                  // Automatic arrears counting starts today, not at the real
-                  // (often historical, incompletely-tracked) lease_start -
-                  // see the field's comment in schema.prisma for why.
-                  arrears_tracking_start: now,
+                  // Imported months include this month. Charging it again
+                  // while excluding its earlier payments invents a debt.
+                  arrears_tracking_start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
                 },
               });
               await tx.unit.update({ where: { id: property.unitId }, data: { status: 'occupied' } });
@@ -506,37 +512,33 @@ export class MigrationsService {
               tenancyCreated = 1;
               summary.tenanciesCreated++;
 
-              // An imported tenant is, by definition, an existing tenancy -
-              // assume the deposit was already collected at move-in rather
-              // than surfacing it as outstanding. Falls back to one month's
-              // rent (the common convention) when the sheet had no deposit
-              // column value.
-              await tx.deposit.create({
-                data: {
-                  account_id: user.accountId, tenancy_id: tenancyId,
-                  required_amount: depositAmount ?? rentAmount, currency,
-                  status: 'paid_in_full',
-                },
-              });
+              // A required amount alone is not evidence of collection.
+              if (depositAmount !== null) {
+                await tx.deposit.create({
+                  data: {
+                    account_id: user.accountId, tenancy_id: tenancyId,
+                    required_amount: depositAmount, currency, status: 'pending',
+                  },
+                });
+                warnings.push('Deposit requirement saved. Verify collection separately.');
+                needsReview = true;
+              }
             } else if (!activeTenancy && !rentAmount) {
               warnings.push(`Tenant "${tenantName}" found but no rent amount was given, so no tenancy or payment history was imported - add a rent amount and try again, or add the tenancy manually.`);
             } else if (activeTenancy) {
               warnings.push('This unit already has an active tenant - the tenant on this row was matched/created but not linked to a new tenancy.');
             }
 
-            // Import a Payment for every month actually paid (in full or in
-            // part). Blank months intentionally get no row - an internal
-            // gap (between two real months) is what your arrears report
-            // sums as owed; leading/trailing blanks don't count against
-            // arrears at all, since lease_start and currentlyVacant above
-            // already exclude those periods from the tenancy's active
-            // window.
-            if (tenancyId) {
-              for (const m of monthStatuses) {
+            if (tenancyId && firstPaymentSignal && !importPayments) {
+              warnings.push('Payment history left for receipt review.');
+              needsReview = true;
+            }
+            if (tenancyId && importPayments) {
+              for (const m of currentMonths) {
                 if (m.status.kind !== 'paid' && m.status.kind !== 'partial') continue;
                 // eslint-disable-next-line no-await-in-loop
                 const existingPayment = await tx.payment.findFirst({
-                  where: { tenancy_id: tenancyId, period_month: m.month, period_year: m.year },
+                  where: { account_id: user.accountId, tenancy_id: tenancyId, voided_at: null, payment_type: 'rent', period_month: m.month, period_year: m.year },
                   select: { id: true },
                 });
                 if (existingPayment) continue; // already recorded (e.g. re-running an import)
@@ -548,7 +550,8 @@ export class MigrationsService {
                     period_month: m.month, period_year: m.year,
                     amount_paid: m.status.amount, currency,
                     method: 'other', status: m.status.kind === 'paid' ? 'paid' : 'partial',
-                    payment_date: new Date(m.year, m.month - 1, 1),
+                    payment_date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+                    reference: `Register row ${rowNum} • estimated date for ${m.year}-${m.month}`,
                     recorded_by: user.sub,
                   },
                 });
@@ -573,10 +576,18 @@ export class MigrationsService {
               (currentlyVacant ? ', marked vacant' : ''),
             warnings,
           });
+          return property.id;
         });
-      } catch (err: any) {
+        createdHere.add(createdId);
+        imported.add(identity);
+      } catch (err: unknown) {
+        // Prisma rolled back the row. Do not report tentative writes as saved.
+        const { results, rowsNeedingReview: previousReviews, ...totals } = counts;
+        Object.assign(summary, totals);
+        summary.results.length = results;
+        rowsNeedingReview = previousReviews;
         summary.rowsSkipped++;
-        summary.results.push({ row: rowNum, status: 'skipped', detail: err.message || 'Unexpected error processing this row', warnings: [] });
+        summary.results.push({ row: rowNum, status: 'skipped', detail: err instanceof AppError ? err.message : 'Could not save this row', warnings: [] });
       }
     }
 

@@ -15,7 +15,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
+import { navigationFor } from "@/navigation/sidebar/sidebar-items";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { NavMain } from "./nav-main";
@@ -45,7 +45,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild>
-              <Link prefetch={false} href="/dashboard/overview" className="flex items-center justify-center">
+              <Link prefetch={false} href="/dashboard/rent" className="flex items-center justify-center">
                 <span className="hidden group-data-[collapsible=icon]:inline text-xl font-bold leading-none text-sidebar-foreground">
                   R
                 </span>
@@ -58,7 +58,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={sidebarItems} />
+        <NavMain items={navigationFor(currentUser?.role)} />
       </SidebarContent>
       <SidebarFooter>
         <SidebarSupportCard />

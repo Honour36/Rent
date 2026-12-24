@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { ArrowLeft, FileText, Mail, MessageCircle, Pencil, Trash2, Loader2 } from "@/components/icons";
@@ -29,6 +30,9 @@ interface PageProps { params: Promise<{ id: string }> }
 
 export default function PaymentDetailPage({ params }: PageProps) {
   const router = useRouter();
+  const currentUser = useCurrentUser();
+  const manager = currentUser?.role === "admin" || currentUser?.role === "senior_agent";
+  const [voidReason, setVoidReason] = useState("");
   const { id } = use(params);
   const [payment, setPayment] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -46,9 +50,9 @@ export default function PaymentDetailPage({ params }: PageProps) {
 
   const handleDelete = async () => {
     setDeleting(true);
-    const res = await apiClient(`/payments/${id}`, { method: 'DELETE' });
-    if (res.success) { toast.success('Payment deleted.'); router.push('/dashboard/payments'); }
-    else { toast.error('Could not delete', { description: (res as any).error }); setDeleting(false); }
+    const res = await apiClient(`/payments/${id}`, { method: 'DELETE', data: { reason: voidReason } });
+    if (res.success) { toast.success('Payment voided.'); router.push('/dashboard/payments'); }
+    else { toast.error('Could not void', { description: (res as any).error }); setDeleting(false); }
     setShowDelete(false);
   };
 
@@ -118,10 +122,10 @@ export default function PaymentDetailPage({ params }: PageProps) {
           <Button variant="outline" size="sm" onClick={handleWhatsApp}>
             <MessageCircle className="mr-2 h-4 w-4 text-green-600" />WhatsApp
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setShowDelete(true)}
+          {manager && <Button variant="outline" size="sm" onClick={() => { setVoidReason(""); setShowDelete(true); }}
             className="text-destructive border-destructive/40 hover:bg-destructive/10">
-            <Trash2 className="mr-2 h-4 w-4" />Delete
-          </Button>
+            <Trash2 className="mr-2 h-4 w-4" />Void
+          </Button>}
         </div>
       </div>
 
@@ -201,17 +205,18 @@ export default function PaymentDetailPage({ params }: PageProps) {
       <AlertDialog open={showDelete} onOpenChange={setShowDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Payment</AlertDialogTitle>
+            <AlertDialogTitle>Void payment</AlertDialogTitle>
             <AlertDialogDescription>
-              Delete this payment of <strong>{payment.currency} {Number(payment.amount_paid).toLocaleString()}</strong> for {tenant?.full_name}?
-              The receipt will also be removed. This cannot be undone.
+              Void this payment of <strong>{payment.currency} {Number(payment.amount_paid).toLocaleString()}</strong> for {tenant?.full_name}?
+              The receipt will be invalidated. An audit record will remain.
             </AlertDialogDescription>
+            <input placeholder="Why is this payment being voided?" aria-label="Reason for void" className="rounded-md border bg-background p-2 text-sm" maxLength={500} value={voidReason} onChange={e => setVoidReason(e.target.value)} />
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting}
+            <AlertDialogAction onClick={handleDelete} disabled={deleting || voidReason.trim().length < 3}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {deleting ? 'Deleting…' : 'Yes, delete'}
+              {deleting ? 'Voiding…' : 'Void payment'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

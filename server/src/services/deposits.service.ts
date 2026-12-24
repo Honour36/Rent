@@ -59,7 +59,7 @@ class DepositsService {
    */
   private async computePaid(tenancyId: string): Promise<number> {
     const result = await prisma.payment.aggregate({
-      where: { tenancy_id: tenancyId, payment_type: 'deposit' },
+      where: { tenancy_id: tenancyId, voided_at: null, payment_type: 'deposit' },
       _sum: { amount_paid: true },
     });
     return Number(result._sum.amount_paid ?? 0);

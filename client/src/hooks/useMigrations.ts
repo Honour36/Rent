@@ -2,7 +2,7 @@ import { useState } from "react";
 import { apiClient } from "@/lib/api-client";
 
 export type MigrationField =
-  | "property_address" | "property_suburb" | "property_city" | "property_type"
+  | "property_address" | "property_suburb" | "property_city" | "property_type" | "property_notes"
   | "owner_name" | "owner_phone" | "owner_email"
   | "tenant_name" | "tenant_phone" | "tenant_email"
   | "rent_amount" | "currency"
@@ -24,7 +24,17 @@ export interface ParsedPreview {
   rows: unknown[][];
   totalRows: number;
   sheetName: string;
+  sheetNames: string[];
+  rowNumbers: number[];
   warnings: string[];
+}
+
+export interface Comparison {
+  row: number | null;
+  tenant: string;
+  address: string;
+  status: "new" | "matched" | "review" | "account-only";
+  details: string[];
 }
 
 export interface RowResult {
@@ -47,7 +57,7 @@ export interface CommitSummary {
   results: RowResult[];
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 const COMMIT_BATCH_SIZE = 25;
 
 const EMPTY_SUMMARY: CommitSummary = {
@@ -93,7 +103,7 @@ export function useMigrations() {
    * progress events (`upload.onprogress`) - fetch has no equivalent for
    * request-body upload progress in any currently-shipping browser.
    */
-  const preview = (file: File): Promise<{ success: true; data: ParsedPreview } | { success: false; error: string }> => {
+  const preview = (file: File, sheetName?: string): Promise<{ success: true; data: ParsedPreview } | { success: false; error: string }> => {
     setUploading(true);
     setUploadProgress(0);
     return new Promise((resolve) => {
@@ -126,9 +136,16 @@ export function useMigrations() {
 
       const formData = new FormData();
       formData.append("file", file);
+      if (sheetName) formData.append("sheetName", sheetName);
       xhr.send(formData);
     });
   };
+
+  const compare = async (parsed: ParsedPreview, mapping: ParsedPreview["mapping"]) =>
+    apiClient<Comparison[]>("/migrations/compare", {
+      method: "POST",
+      data: { rows: parsed.rows, rowNumbers: parsed.rowNumbers, year: parsed.inferredYear, mapping, monthMapping: parsed.monthMapping },
+    });
 
   /**
    * Commits in batches rather than one giant request - this is what makes a
@@ -140,20 +157,36 @@ export function useMigrations() {
     rows: unknown[][],
     mapping: Record<number, MigrationField | null>,
     monthMapping: Record<number, number>,
-    year: number
+    year: number,
+    rowNumbers: number[],
+    importPayments = false
   ): Promise<{ success: true; data: CommitSummary } | { success: false; error: string }> => {
     setCommitting(true);
     setCommitProgress(0);
 
     let summary = EMPTY_SUMMARY;
-    const totalBatches = Math.max(1, Math.ceil(rows.length / COMMIT_BATCH_SIZE));
+    // Keep distinct units at one address in the same request. A later
+    // request must treat addresses created by an earlier one as existing.
+    const addressColumn = Number(Object.keys(mapping).find(i => mapping[Number(i)] === "property_address"));
+    const groups = new Map<string, number[]>();
+    rows.forEach((row, i) => {
+      const key = String(row[addressColumn] ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+      const group = groups.get(key) ?? [];
+      group.push(i);
+      groups.set(key, group);
+    });
+    const batches: number[][] = [];
+    for (const group of groups.values()) {
+      const previous = batches[batches.length - 1];
+      if (previous && previous.length + group.length <= COMMIT_BATCH_SIZE) previous.push(...group);
+      else batches.push(group);
+    }
 
-    for (let b = 0; b < totalBatches; b++) {
-      const batch = rows.slice(b * COMMIT_BATCH_SIZE, (b + 1) * COMMIT_BATCH_SIZE);
-      if (batch.length === 0) break;
-
-      // eslint-disable-next-line no-await-in-loop
-      const res = await apiClient<CommitSummary>("/migrations/commit", { method: "POST", data: { rows: batch, mapping, monthMapping, year } });
+    for (const indices of batches) {
+      const res = await apiClient<CommitSummary>("/migrations/commit", {
+        method: "POST",
+        data: { rows: indices.map(i => rows[i]), rowNumbers: indices.map(i => rowNumbers[i]), mapping, monthMapping, year, importPayments },
+      });
       if (!res.success) {
         setCommitting(false);
         // Whatever succeeded in earlier batches is already saved - surface
@@ -161,7 +194,7 @@ export function useMigrations() {
         return { success: false, error: `${res.error} (${summary.results.length} of ${rows.length} rows had already been processed before this failure - that work is saved.)` };
       }
       summary = mergeSummary(summary, res.data);
-      setCommitProgress(Math.round(((b + 1) / totalBatches) * 100));
+      setCommitProgress(Math.round((summary.results.length / rows.length) * 100));
     }
 
     setCommitting(false);
@@ -182,5 +215,5 @@ export function useMigrations() {
     }
   };
 
-  return { getFields, downloadTemplate, preview, commit, sendSummaryEmail, uploading, uploadProgress, committing, commitProgress };
+  return { getFields, downloadTemplate, preview, compare, commit, sendSummaryEmail, uploading, uploadProgress, committing, commitProgress };
 }

@@ -63,7 +63,7 @@ function VerifyEmailForm() {
       const d = (res as any).data ?? res;
       setUser(d.user);
       toast.success("Email verified! Welcome to Rental 🎉");
-      router.push("/dashboard/overview");
+      router.push("/dashboard/rent");
     } else {
       toast.error((res as any).error || "Invalid code - please check and try again.");
       setDigits(["", "", "", "", "", ""]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -58,6 +58,25 @@ export default function RecordPaymentPage() {
   });
   const [selectedTenancy, setSelectedTenancy] = useState<(typeof activeTenancies)[0] | null>(null);
   const { getSignedUrl } = useReceipts();
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || loadingTenants || !tenants.length) return;
+    const query = new URLSearchParams(window.location.search);
+    const target = query.get("tenancy");
+    const period = query.get("period");
+    if (!target || !period || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(period)) return;
+    prefilled.current = true;
+    const selected = activeTenancies.find(t => t.tenancyId === target);
+    if (!selected) {
+      toast.error("Check the active lease before entering this payment.");
+      return;
+    }
+    const [year,month] = period.split("-").map(Number);
+    const method = query.get("method") || "cash";
+    setSelectedTenancy(selected);
+    setFormData(prev => ({ ...prev, tenancyId: target, paymentType: "rent", periodMonth: month, periodYear: year,
+      currency: selected.currency, method: ["cash","ecocash","bank_transfer","innbucks","other"].includes(method) ? method : "cash", amountPaid: undefined }));
+  }, [loadingTenants,tenants,activeTenancies]);
   const [paymentResult, setPaymentResult] = useState<PaymentResult | null>(null);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [notifying, setNotifying] = useState(false);

@@ -223,7 +223,8 @@ model Tenancy {
   arrears_adjustment Decimal @default(0) @db.Decimal
   // When set, the automatic arrears calculation counts months/payments
   // from THIS date instead of lease_start. Only ever set by the migration
-  // importer, to the date of import - a migrated tenancy's real
+  // importer, to the first month after import (older imports used
+  // the date of import) - a migrated tenancy's real
   // lease_start can be years in the past with incomplete payment history,
   // so counting from lease_start would compute a large false balance the
   // day it's imported. Counting from the import date instead starts every
@@ -263,6 +264,8 @@ model Payment {
   status       String
   recorded_by  String    @db.Uuid
   payment_date DateTime  @db.Date
+  voided_at    DateTime? @db.Timestamptz
+  quick_entry  Boolean   @default(false)
   created_at   DateTime  @default(now()) @db.Timestamptz
 
   account      Account   @relation(fields: [account_id], references: [id])
@@ -599,4 +602,21 @@ model LevyCharge {
   property    Property  @relation(fields: [property_id], references: [id])
 
   @@map("levy_charges")
+}
+
+
+// Keep history even if the original tenancy is later archived.
+model PaymentChange {
+  id          String   @id @default(uuid()) @db.Uuid
+  account_id  String   @db.Uuid
+  payment_id  String   @db.Uuid
+  actor_id    String   @db.Uuid
+  action      String
+  reason      String
+  before      Json
+  after       Json
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  @@index([account_id, created_at])
+  @@map("payment_changes")
 }

@@ -43,7 +43,7 @@ export class ReceiptsService {
 
   async getReceiptByPaymentId(paymentId: string, user: TokenPayload) {
     const receipt = await prisma.receipt.findFirst({
-      where: { payment_id: paymentId, account_id: user.accountId },
+      where: { payment_id: paymentId, account_id: user.accountId, payment: { account_id: user.accountId, voided_at: null } },
       include: {
         payment: {
           include: {
@@ -107,10 +107,20 @@ export class ReceiptsService {
     // A partial rent payment must say so on the printed copy - otherwise a
     // tenant paying $300 against $500 rent gets a receipt that just says
     // "$300", indistinguishable from having paid in full for the period.
-    const isPartial = payment.status === 'partial';
-    const balanceRemaining = isPartial
-      ? Math.max(0, Number(payment.tenancy.rent_amount) - Number(payment.amount_paid))
-      : 0;
+    const rent = payment.payment_type === 'rent';
+    const instalments = rent ? await prisma.payment.findMany({
+      where: { account_id: user.accountId, tenancy_id: payment.tenancy_id, payment_type: 'rent',
+        period_year: payment.period_year, period_month: payment.period_month, voided_at: null,
+        created_at: { lte: payment.created_at } },
+      select: { amount_paid: true, currency: true },
+    }) : [];
+    if (rent && (payment.tenancy.currency !== payment.currency || instalments.some(i => i.currency !== payment.currency))) {
+      throw new AppError('Check currencies for this period before printing.',422);
+    }
+    const remaining = Math.round(Number(payment.tenancy.rent_amount)*100)
+      - instalments.reduce((sum,i) => sum+Math.round(Number(i.amount_paid)*100),0);
+    const isPartial = rent && remaining > 0;
+    const balanceRemaining = isPartial ? remaining/100 : 0;
 
     return new Promise((resolve, reject) => {
       const doc = new PDFDocument({ margin: 50, size: 'A4' });

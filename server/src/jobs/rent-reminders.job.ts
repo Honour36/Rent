@@ -27,7 +27,7 @@ export async function runRentReminders() {
     });
 
     for (const tenancy of tenancies) {
-      if (!tenancy.rent_due_day) continue;
+      if (!tenancy.rent_due_day || (tenancy.lease_end && tenancy.lease_end < today)) continue;
 
       let dueMonth = today.getMonth();
       let dueYear = today.getFullYear();
@@ -49,16 +49,15 @@ export async function runRentReminders() {
         const periodMonth = dueMonth + 1; // 1-indexed for the DB
         const periodYear = dueYear;
 
-        const existingPayment = await prisma.payment.findFirst({
-          where: {
-            tenancy_id: tenancy.id,
-            period_month: periodMonth,
-            period_year: periodYear,
-            status: 'paid',
-          },
+        if (dueDate < (tenancy.arrears_tracking_start ?? tenancy.lease_start) || (tenancy.lease_end && dueDate > tenancy.lease_end)) continue;
+        const rents = await prisma.payment.findMany({
+          where: { tenancy_id: tenancy.id, account_id: tenancy.account_id, payment_type: 'rent',
+            period_month: periodMonth, period_year: periodYear, voided_at: null },
+          select: { amount_paid: true, currency: true },
         });
-
-        if (!existingPayment) {
+        if (rents.some(p => p.currency !== tenancy.currency)) continue;
+        const paid = rents.reduce((n,p) => n+Math.round(Number(p.amount_paid)*100),0);
+        if (paid < Math.round(Number(tenancy.rent_amount)*100)) {
           await remindersService.sendRentReminder(tenancy.id, diffDays);
         }
       }

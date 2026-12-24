@@ -1,10 +1,20 @@
 import { Request, Response } from 'express';
-import { paymentsService, CreatePaymentSchema } from '../services/payments.service';
+import { paymentsService, CreatePaymentSchema, EditPayment } from '../services/payments.service';
 import { TokenPayload } from '../middleware/auth.middleware';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
+import { getRegister, getReview, QuickPayment, RegisterError } from '../services/monthly-register';
+
+function fail(res: Response, err: unknown) {
+  if (err instanceof ZodError) return res.status(422).json({ success: false, error: zodMessage(err) });
+  if (err instanceof RegisterError)
+    return res.status(err.statusCode).json({ success: false, error: err.message });
+  res
+    .status(500)
+    .json({ success: false, error: 'Unable to complete request. Refresh the register before retrying.' });
+}
 
 function zodMessage(err: ZodError): string {
-  return err.errors.map(e => e.message).join('. ');
+  return err.errors.map((e) => e.message).join('. ');
 }
 
 export class PaymentsController {
@@ -31,7 +41,9 @@ export class PaymentsController {
       res.json({ success: true, data });
     } catch (error: any) {
       const status = error.message?.includes('not found') ? 404 : 500;
-      res.status(status).json({ success: false, error: status === 404 ? 'Payment not found.' : 'Unable to load payment.' });
+      res
+        .status(status)
+        .json({ success: false, error: status === 404 ? 'Payment not found.' : 'Unable to load payment.' });
     }
   }
 
@@ -44,28 +56,60 @@ export class PaymentsController {
       }
       const result = await paymentsService.create(parsed.data, user);
       res.status(201).json({ success: true, data: result });
-    } catch (error: any) {
-      res.status(error.statusCode || 400).json({ success: false, error: error.message || 'Could not record payment.' });
+    } catch (error) {
+      fail(res, error);
     }
   }
 
-  async update(req: Request, res: Response) {
+  async register(req: Request, res: Response) {
     try {
-      const user = (req as any).user as TokenPayload;
-      const data = await paymentsService.update(req.params.id, req.body, user);
-      res.json({ success: true, data });
-    } catch (error: any) {
-      res.status(404).json({ success: false, error: error.message || 'Could not update payment.' });
+      const data = await getRegister((req as any).user, z.string().optional().parse(req.query.period));
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
+    } catch (err) {
+      fail(res, err);
     }
   }
 
-  async delete(req: Request, res: Response) {
+  async review(req: Request, res: Response) {
     try {
-      const user = (req as any).user as TokenPayload;
-      const data = await paymentsService.delete(req.params.id, user);
+      const data = await getReview((req as any).user, Number(req.query.year));
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
+    } catch (err) {
+      fail(res, err);
+    }
+  }
+
+  async confirm(req: Request, res: Response) {
+    try {
+      const result = await paymentsService.confirm(QuickPayment.parse(req.body), (req as any).user);
+      res
+        .status(201)
+        .json({
+          success: true,
+          data: { paymentId: result.receipt.payment_id, number: result.receipt.receipt_number },
+        });
+    } catch (err) {
+      fail(res, err);
+    }
+  }
+
+  async change(req: Request, res: Response, action: 'edit' | 'undo' | 'void') {
+    try {
+      const edit = action === 'edit' ? EditPayment.parse(req.body) : undefined;
+      const reason =
+        action === 'undo'
+          ? 'Reversed own quick payment'
+          : z.string().trim().min(3).max(500).parse(req.body?.reason);
+      const data = await paymentsService.change(
+        z.string().uuid().parse(req.params.id),
+        (req as any).user,
+        reason,
+        edit,
+        action === 'undo',
+      );
       res.json({ success: true, data });
-    } catch (error: any) {
-      res.status(404).json({ success: false, error: error.message || 'Could not delete payment.' });
+    } catch (err) {
+      fail(res, err);
     }
   }
 }

@@ -1,3 +1,8 @@
+-- ARCHIVE ONLY. Historical instructions and data below are retained for audit.
+-- Do not replay this batch. Verify account, recorder, receipt, unit and period
+-- against the current ledger. The original matching rules are ambiguous.
+SELECT 'Archived backfill. No payments changed.' AS result;
+/*
 -- ============================================================================
 -- BATCH 2 - additional confirmed receipts (2026-08 migration cleanup)
 -- Run AFTER fix-migration-2026-08.sql. Same rules: wrapped in one
@@ -469,3 +474,4 @@ COMMIT;
 --   New properties (Karonga, Matambanadzo/Theosar Trust, Pagiwa, 13 highrise
 --   Westgate, 6400 Unit J Chitungwiza, Ms Kagulula) - still need an Owner.
 -- ============================================================================
+*/

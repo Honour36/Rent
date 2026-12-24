@@ -31,7 +31,7 @@ export class DashboardService {
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
     const paymentsThisMonth = await prisma.payment.findMany({
-      where: { account_id: accountId, payment_type: 'rent', payment_date: { gte: monthStart, lt: monthEnd } },
+      where: { account_id: accountId, voided_at: null, payment_type: 'rent', payment_date: { gte: monthStart, lt: monthEnd } },
       select: { amount_paid: true, currency: true },
     });
     const paymentsThisMonthCount = paymentsThisMonth.length;
@@ -88,7 +88,7 @@ export class DashboardService {
 
     // 6. Recent Payments
     const recentPayments = await prisma.payment.findMany({
-      where: { account_id: accountId },
+      where: { account_id: accountId, voided_at: null },
       include: {
         tenancy: {
           include: {

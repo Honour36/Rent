@@ -1,3 +1,5 @@
+import { leaseBalance } from './lease-balance';
+import { rentTotal } from './rent-total';
 import { z } from 'zod';
 import { prisma } from '../db/prisma';
 import { TokenPayload } from '../middleware/auth.middleware';
@@ -121,25 +123,27 @@ export class ReportsService {
         const rentDue = Number(activeTenancy.rent_amount);
         const currency = activeTenancy.currency;
 
-        const payment = await prisma.payment.findFirst({
+        const payments = await prisma.payment.findMany({
           where: {
             tenancy_id: activeTenancy.id,
-            payment_type: 'rent',
+            payment_type: 'rent', voided_at: null,
             period_month: data.periodMonth,
             period_year: data.periodYear,
             account_id: user.accountId,
           },
-          orderBy: { created_at: 'desc' },
+          select: { amount_paid: true, currency: true, status: true },
         });
 
-        const amountCollected = payment ? Number(payment.amount_paid) : 0;
+        const total = rentTotal(payments, currency, rentDue);
+        if (!total) throw new AppError('Review the payment currencies for this period before generating the statement.', 422);
+        const { amountCollected, status } = total;
 
         unitLines.push({
           unitNumber: unit.unit_number,
           tenantName: activeTenancy.tenant.full_name,
           rentDue,
           amountCollected,
-          status: payment?.status ?? 'unpaid',
+          status,
           currency,
         });
 
@@ -411,42 +415,13 @@ export class ReportsService {
     });
   }
 
-  /** The automatic month-by-month calculation - months since the arrears
-   * tracking baseline x rent, minus rent payments received on/after that
-   * same baseline. This stays running in the background regardless of any
-   * manual arrears entries on top of it.
-   *
-   * The baseline is arrears_tracking_start when set (migrated tenancies -
-   * see the field's comment in schema.prisma for why), otherwise
-   * lease_start (every tenancy created directly in the app). Payments are
-   * filtered to the same baseline so a migrated tenancy's imported
-   * historical payments don't push the balance negative - the whole point
-   * of the tracking-start baseline is that both sides of the equation
-   * start counting from the same day. */
-  private computeMonthlyBalance(t: {
-    lease_start: Date; arrears_tracking_start: Date | null; rent_due_day: number | null; rent_amount: any;
-    payments: Array<{ payment_type: string; amount_paid: any; payment_date: Date }>;
-  }) {
-    const now = new Date();
-    const start = new Date(t.arrears_tracking_start ?? t.lease_start);
-    let monthsActive = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth()) + 1;
-    if (now.getDate() < (t.rent_due_day || 1)) monthsActive--;
-    if (monthsActive < 0) monthsActive = 0;
-
-    const totalDue = monthsActive * Number(t.rent_amount);
-    const totalPaid = t.payments
-      .filter((p) => p.payment_type === 'rent' && new Date(p.payment_date) >= start)
-      .reduce((sum, p) => sum + Number(p.amount_paid), 0);
-    return { monthsActive, computedBalance: totalDue - totalPaid };
-  }
-
   async getArrearsReport(accountId: string, options: { includeAll?: boolean } = {}) {
     const tenancies = await prisma.tenancy.findMany({
       where: { account_id: accountId, status: 'active' },
       include: {
         tenant: true,
         unit: { include: { property: true } },
-        payments: true,
+        payments: { where: { account_id: accountId, voided_at: null } },
       },
     });
 
@@ -455,7 +430,7 @@ export class ReportsService {
 
     for (const t of tenancies) {
       const start = new Date(t.arrears_tracking_start ?? t.lease_start);
-      const { monthsActive, computedBalance } = this.computeMonthlyBalance(t);
+      const { monthsActive, computedBalance } = leaseBalance(t);
       const adjustment = Number(t.arrears_adjustment);
       const balance = computedBalance + adjustment;
 
@@ -508,7 +483,7 @@ export class ReportsService {
   async applyArrearsAction(tenancyId: string, action: 'add' | 'clear', amount: number | undefined, accountId: string) {
     const tenancy = await prisma.tenancy.findFirst({
       where: { id: tenancyId, account_id: accountId },
-      include: { payments: true },
+      include: { payments: { where: { account_id: accountId, voided_at: null } } },
     });
     if (!tenancy) throw new AppError('Tenancy not found', 404);
 
@@ -518,7 +493,7 @@ export class ReportsService {
         data: { arrears_adjustment: { increment: amount! } },
       });
     } else {
-      const { computedBalance } = this.computeMonthlyBalance(tenancy);
+      const { computedBalance } = leaseBalance(tenancy);
       await prisma.tenancy.update({
         where: { id: tenancyId },
         data: { arrears_adjustment: -computedBalance },
@@ -603,7 +578,7 @@ export class ReportsService {
       const payments = await prisma.payment.findMany({
         where: {
           account_id: accountId,
-          payment_type: 'rent',
+          payment_type: 'rent', voided_at: null,
           period_month: m,
           period_year: y,
           ...(propertyId && { tenancy: { unit: { property_id: propertyId } } })

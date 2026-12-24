@@ -1,3 +1,8 @@
+-- ARCHIVE ONLY. Historical instructions and data below are retained for audit.
+-- Do not replay this batch. Verify account, recorder, receipt, unit and period
+-- against the current ledger. The original matching rules are ambiguous.
+SELECT 'Archived backfill. No payments changed.' AS result;
+/*
 -- ============================================================================
 -- September 2026 rent backfill for Sermony Properties
 -- ============================================================================
@@ -3933,3 +3938,4 @@ LIMIT 1;
 -- After reviewing the row count above, run:
 -- COMMIT;
 -- (or ROLLBACK; if anything looked wrong)
+*/

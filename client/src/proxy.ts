@@ -13,7 +13,7 @@ export function proxy(request: NextRequest) {
 
   // If going to login/register with a token, redirect to dashboard
   if ((pathname === '/login' || pathname === '/register' || pathname === '/') && hasToken) {
-    return NextResponse.redirect(new URL('/dashboard/overview', request.url));
+    return NextResponse.redirect(new URL('/dashboard/rent', request.url));
   }
 
   return NextResponse.next();

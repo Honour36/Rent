@@ -1,0 +1,33 @@
+# Rent register and corrections
+
+## Collecting rent
+
+Sign in to open **Rent**. Choose the month and method, then search for the tenant, unit or property. **Confirm** records the displayed balance for the current month, dated today in Harare. The selected method starts at Cash. Check it before confirming. The receipt number is automatic.
+
+If the rent is $400 and $300 is already recorded, the button shows **Confirm $100**. If a colleague records the balance first, the register refreshes and the second confirmation is rejected. **No entry** means no payment was found for that period. It does not establish a debt.
+
+Use **Other** for a partial payment, paper receipt, non-USD payment, earlier month or advance. Allocate advances to the correct months. The register shows current tenants. Use **History** to investigate earlier tenants. Check the signed rate and dates for any row marked **Review**.
+
+Quick confirmation creates a pending collection and a receipt. It does not send an automatic email. Open the receipt for sharing. The original detailed payment workflow remains available.
+
+## Corrections and review
+
+- Staff can undo their own most recent quick payment for five minutes while it remains unedited and unsent. A scheduled collection blocks reversal.
+- Managers and administrators can correct or void a payment from History. A reason is required. Voiding keeps the payment and original receipt number, removes it from active totals and invalidates further receipt retrieval. A previously delivered copy cannot be recalled.
+- **Reports → Payment review** checks numeric receipt references by account, year, month and payment type. It also flags payments recorded by users outside that account. A single payment can appear in both checks. Inspect the source receipt before changing anything. The history shows the latest 100 corrections across years.
+- The preview compares the selected spreadsheet with the signed-in account. Administrators alone can commit selected new records. Historical payment import is off by default. If enabled, it uses estimated month-start dates and treats a plain paid mark as the spreadsheet rate. Verify evidence first. New imports start automatic arrears tracking the following month.
+- The legacy August and September batches are archived. Do not replay older copies. No tenant, account, receipt or balance is hard-coded into the repair workflow.
+
+## Release order
+
+1. Back up the database and check migration history on a staging copy. The additive [payment corrections migration](../server/prisma/migrations/20261224_payment_corrections/migration.sql) must precede the new server. Review any other pending migrations separately, especially legacy data changes. The audit table uses row-level security with no public API policies. Check read and write access from the server database role.
+2. In `server`, install locked dependencies, run `npx prisma generate`, then `npm run build`. In `client`, install locked dependencies and run `npm run build`.
+3. Test on staging with two staff sessions. Confirm the same balance concurrently, verify one receipt, undo once, then check the register, history, statement and pending collection. Confirm that a junior agent cannot change someone else's payment or open manager reports.
+4. Compare the register and monthly totals before making any corrections. Obtain original receipts and leases for conflicts. Do not translate every missing spreadsheet mark into arrears or post unmatched references in bulk.
+5. Deploy the server before the client. If reverting after voids exist, pause payment entry and keep void filtering in place. An older server unaware of voids would count them again.
+
+## Local verification
+
+Run `node --test tests/rental-register.test.cjs` in `server` with Node 24. The integration tests use the compiled server with a disposable local PostgreSQL database named `rent_test` on 127.0.0.1. Point `DATABASE_URL` at that database only. Initialise an empty test database with the current Prisma schema. Set `RUN_REGISTER_DB_TESTS=1` and run `node --test tests/*.test.cjs`. Fixtures use synthetic accounts and clean up their records.
+
+Do not commit private workbooks, tenant details, database exports or credentials.

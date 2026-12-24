@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
 import { Pencil, Trash2, FileText } from "@/components/icons";
@@ -35,6 +36,7 @@ function statusBadge(status: string) {
 }
 
 function EditPaymentDialog({ payment, onClose, onSaved }: { payment: PaymentDto; onClose: () => void; onSaved: () => void }) {
+  const [reason, setReason] = useState("");
   const [amount, setAmount] = useState(String(payment.amount_paid));
   const [method, setMethod] = useState(payment.method);
   const [reference, setReference] = useState(payment.reference ?? '');
@@ -45,7 +47,7 @@ function EditPaymentDialog({ payment, onClose, onSaved }: { payment: PaymentDto;
     setLoading(true);
     const res = await apiClient(`/payments/${payment.id}`, {
       method: 'PATCH',
-      data: { amountPaid: Number(amount), method, reference, paymentDate: date },
+      data: { reason, amountPaid: Number(amount), method, reference, paymentDate: date },
     });
     setLoading(false);
     if (res.success) { toast.success('Payment updated.'); onSaved(); onClose(); }
@@ -81,9 +83,11 @@ function EditPaymentDialog({ payment, onClose, onSaved }: { payment: PaymentDto;
             <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
           </div>
         </div>
+        <Label>Reason for correction</Label>
+        <Input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)} />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={loading}>{loading ? 'Saving…' : 'Save Changes'}</Button>
+          <Button onClick={save} disabled={loading || reason.trim().length < 3}>{loading ? 'Saving…' : 'Save Changes'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -92,6 +96,9 @@ function EditPaymentDialog({ payment, onClose, onSaved }: { payment: PaymentDto;
 
 export function PaymentListTable({ payments, onRefresh }: { payments: PaymentDto[]; onRefresh?: () => void }) {
   const router = useRouter();
+  const currentUser = useCurrentUser();
+  const manager = currentUser?.role === "admin" || currentUser?.role === "senior_agent";
+  const [voidReason, setVoidReason] = useState("");
   const [editPayment, setEditPayment] = useState<PaymentDto | null>(null);
   const [deletePayment, setDeletePayment] = useState<PaymentDto | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -109,9 +116,9 @@ export function PaymentListTable({ payments, onRefresh }: { payments: PaymentDto
   const handleDelete = async () => {
     if (!deletePayment) return;
     setDeleting(true);
-    const res = await apiClient(`/payments/${deletePayment.id}`, { method: 'DELETE' });
-    if (res.success) { toast.success('Payment deleted.'); onRefresh?.(); }
-    else toast.error('Could not delete', { description: (res as any).error });
+    const res = await apiClient(`/payments/${deletePayment.id}`, { method: 'DELETE', data: { reason: voidReason } });
+    if (res.success) { toast.success('Payment voided.'); onRefresh?.(); }
+    else toast.error('Could not void', { description: (res as any).error });
     setDeletePayment(null);
     setDeleting(false);
   };
@@ -164,14 +171,16 @@ export function PaymentListTable({ payments, onRefresh }: { payments: PaymentDto
                       onClick={() => router.push(`/dashboard/receipts/${p.id}`)}>
                       <FileText className="h-4 w-4" />
                     </Button>
+                    {manager && <>
                     <Button variant="ghost" size="icon" className="h-8 w-8"
-                      onClick={() => setEditPayment(p)}>
+                      title="Correct payment" onClick={() => setEditPayment(p)}>
                       <Pencil className="h-4 w-4" />
                     </Button>
                     <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive"
-                      onClick={() => setDeletePayment(p)}>
+                      onClick={() => { setVoidReason(""); setDeletePayment(p); }}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
+                    </>}
                   </div>
                 </TableCell>
               </TableRow>
@@ -196,17 +205,18 @@ export function PaymentListTable({ payments, onRefresh }: { payments: PaymentDto
       <AlertDialog open={!!deletePayment} onOpenChange={(v) => { if (!v) setDeletePayment(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Payment</AlertDialogTitle>
+            <AlertDialogTitle>Void payment</AlertDialogTitle>
             <AlertDialogDescription>
-              Delete this payment of <strong>{deletePayment?.currency} {Number(deletePayment?.amount_paid).toLocaleString()}</strong>?
-              The associated receipt will also be removed. This cannot be undone.
+              Void this payment of <strong>{deletePayment?.currency} {Number(deletePayment?.amount_paid).toLocaleString()}</strong>?
+              This removes the amount from totals and keeps an audit record.
             </AlertDialogDescription>
+            <input placeholder="Why is this payment being voided?" aria-label="Reason for void" className="rounded-md border bg-background p-2 text-sm" maxLength={500} value={voidReason} onChange={e => setVoidReason(e.target.value)} />
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting}
+            <AlertDialogAction onClick={handleDelete} disabled={deleting || voidReason.trim().length < 3}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {deleting ? 'Deleting…' : 'Yes, delete'}
+              {deleting ? 'Voiding…' : 'Void payment'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

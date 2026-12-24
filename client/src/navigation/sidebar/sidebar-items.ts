@@ -55,123 +55,72 @@ export interface NavGroup {
   items: NavMainItem[];
 }
 
-export const sidebarItems: NavGroup[] = [
-  {
-    id: 1,
-    label: "Main",
-    items: [
-      {
-        id: "overview",
-        title: "Overview",
-        url: "/dashboard/overview",
-        icon: LayoutDashboard,
-      },
-      {
-        id: "properties",
-        title: "Properties",
-        url: "/dashboard/properties",
-        icon: Building2,
-      },
-      {
-        id: "tenants",
-        title: "Tenants",
-        url: "/dashboard/tenants",
-        icon: Users,
-      },
-      {
-        id: "applications",
-        title: "Applications",
-        url: "/dashboard/applications",
-        icon: ClipboardList,
-      },
-      {
-        id: "payments",
-        title: "Payments",
-        icon: Banknote,
-        subItems: [
-          { id: "payments-all", title: "Payments", url: "/dashboard/payments" },
-          { id: "payments-deposits", title: "Deposits", url: "/dashboard/deposits" },
-          { id: "payments-rent-collections", title: "Rent Collections", url: "/dashboard/rent-collections" },
-          { id: "payments-levies", title: "Levies", url: "/dashboard/levies" },
-        ],
-      },
-      {
-        id: "inspections",
-        title: "Inspections",
-        icon: ClipboardCheck,
-        subItems: [
-          { id: "inspections-all", title: "Inspections", url: "/dashboard/inspections" },
-          { id: "inspections-checklists", title: "Checklists", url: "/dashboard/checklists" },
-        ],
-      },
-      {
-        id: "leases",
-        title: "Leases",
-        url: "/dashboard/leases",
-        icon: FileCheck,
-      },
-      {
-        id: "communications",
-        title: "Communications",
-        url: "/dashboard/communications",
-        icon: MessageSquare,
-      },
-      {
-        id: "maintenance",
-        title: "Maintenance",
-        url: "/dashboard/maintenance",
-        icon: Wrench,
-      },
-      {
-        id: "arrears",
-        title: "Arrears",
-        url: "/dashboard/reports/arrears",
-        icon: TrendingDown,
-      },
-      {
-        id: "reports",
-        title: "Reports",
-        icon: ChartBar,
-        subItems: [
-          { id: "reports-hub", title: "All Reports", url: "/dashboard/reports" },
-          { id: "reports-owner-statement", title: "Owner Statements", url: "/dashboard/reports/owner-statement" },
-          { id: "reports-vacancy", title: "Vacancy", url: "/dashboard/reports/vacancy" },
-          { id: "reports-lease-expiry", title: "Lease Expiry", url: "/dashboard/reports/lease-expiry" },
-          { id: "reports-collection-rate", title: "Collection Rate", url: "/dashboard/reports/collection-rate" },
-          { id: "reports-maintenance", title: "Maintenance", url: "/dashboard/reports/maintenance" },
-          { id: "reports-trust-ledger", title: "Trust Ledger", url: "/dashboard/reports/trust-ledger" },
-        ],
-      },
+// Keep the same routes in the sidebar and in keyboard search.
+export function navigationFor(role?: string): NavGroup[] {
+  const admin = role === "admin";
+  const manager = admin || role === "senior_agent";
+  const links = (items: [string, string, IconComponent?][]): NavSubItem[] =>
+    items.map(([slug, title, icon]) => ({ id: slug, title, url: "/dashboard/" + slug, icon }));
+  const more = links([
+    ["communications", "Communications", MessageSquare],
+    ["maintenance", "Maintenance", Wrench],
+    ["inspections", "Inspections", ClipboardCheck],
+    ["checklists", "Checklists", ClipboardList],
+  ]);
+  if (admin)
+    more.push(
+      ...links([
+        ["agents", "Agents", UserCog],
+        ["migrations", "Register import", Upload],
+      ]),
+    );
+  more.push(...links([["settings", "Settings", Settings]]));
+  const items: NavMainItem[] = [
+    { id: "overview", title: "Home", url: "/dashboard/overview", icon: LayoutDashboard },
+    { id: "rent", title: "Rent", url: "/dashboard/rent", icon: Banknote },
+    {
+      id: "properties",
+      title: "Properties",
+      icon: Building2,
+      subItems: links([
+        ["properties", "All properties", Building2],
+        ["tenants", "Tenants", Users],
+        ["owners", "Owners", UserCheck],
+        ["applications", "Applications", ClipboardList],
+        ["leases", "Leases", FileCheck],
+        ["deposits", "Deposits"],
+        ["levies", "Levies"],
+      ]),
+    },
+  ];
+  if (manager)
+    items.push({
+      id: "reports",
+      title: "Reports",
+      icon: ChartBar,
+      subItems: links([
+        ["reports", "All reports"],
+        ["reports/reconciliation", "Payment review"],
+        ["reports/arrears", "Arrears", TrendingDown],
+        ["reports/owner-statement", "Owner statements"],
+        ["reports/vacancy", "Vacancy"],
+        ["reports/lease-expiry", "Lease expiry"],
+        ["reports/collection-rate", "Collection rate"],
+        ["reports/maintenance", "Maintenance report"],
+        ["reports/trust-ledger", "Trust ledger"],
+      ]),
+    });
+  items.push({
+    id: "more",
+    title: "More",
+    icon: Settings,
+    subItems: [
+      ...links([
+        ["payments", "Payment history", Banknote],
+        ["rent-collections", "Rent collections"],
+      ]),
+      ...more,
     ],
-  },
-  {
-    id: 2,
-    label: "Management",
-    items: [
-      {
-        id: "owners",
-        title: "Owners",
-        url: "/dashboard/owners",
-        icon: UserCheck,
-      },
-      {
-        id: "agents",
-        title: "Agents",
-        url: "/dashboard/agents",
-        icon: UserCog,
-      },
-      {
-        id: "migrations",
-        title: "Migrations",
-        url: "/dashboard/migrations",
-        icon: Upload,
-      },
-      {
-        id: "settings",
-        title: "Settings",
-        url: "/dashboard/settings",
-        icon: Settings,
-      },
-    ],
-  },
-];
+  });
+  return [{ id: 1, items }];
+}

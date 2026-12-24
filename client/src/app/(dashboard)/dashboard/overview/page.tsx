@@ -25,7 +25,8 @@ export default function OverviewPage() {
   return (
     <div className="flex flex-col gap-6 pb-8">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Overview</h1>
+        <Link href="/dashboard/rent" className="float-right rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Open rent register</Link>
+        <h1 className="text-3xl font-bold tracking-tight">Home</h1>
         <p className="text-muted-foreground">Portfolio performance at a glance.</p>
       </div>
 

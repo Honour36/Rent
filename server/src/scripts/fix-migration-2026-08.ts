@@ -27,6 +27,10 @@
  */
 import { PrismaClient } from '@prisma/client';
 
+// This old one-off script chose the first account. Keep the original source
+// for audit, but do not initialise a client or execute even the old preview.
+throw new Error('Archived migration. Use the account-scoped register comparison.');
+
 const prisma = new PrismaClient();
 const APPLY = process.argv.includes('--apply');
 

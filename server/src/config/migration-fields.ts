@@ -108,8 +108,7 @@ export const TEMPLATE_EXAMPLE_ROW = [
 // Not part of MIGRATION_FIELDS above (those are one-per-property fields);
 // each month is its own column mapped independently to a calendar month,
 // carrying that month's payment status: "paid" (full rent), a number
-// (partial or exact amount actually paid), or blank (rent wasn't paid -
-// this is what feeds arrears; see commitImport in migrations.service.ts).
+// (partial or exact amount actually paid), or blank (no payment evidence).
 
 const MONTH_ALIASES: [number, string[]][] = [
   [1, ['JAN', 'JANUARY']], [2, ['FEB', 'FEBRUARY']], [3, ['MAR', 'MARCH']],

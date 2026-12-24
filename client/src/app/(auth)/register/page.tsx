@@ -44,7 +44,7 @@ function RegisterForm() {
       const res = await apiClient<{ user: User }>("/auth/accept-invite", {
         data: { token: inviteToken, fullName, password },
       });
-      if (res.success) { setUser(res.data.user); router.push("/dashboard/overview"); }
+      if (res.success) { setUser(res.data.user); router.push("/dashboard/rent"); }
       else { const msg = (res as any).error || 'Registration failed.'; setError(msg); toast.error(msg); }
     } else {
       const res = await apiClient<any>("/auth/register", {

@@ -1,3 +1,8 @@
+-- ARCHIVE ONLY. Historical instructions and data below are retained for audit.
+-- Do not replay this batch. Verify account, recorder, receipt, unit and period
+-- against the current ledger. The original matching rules are ambiguous.
+SELECT 'Archived backfill. No payments changed.' AS result;
+/*
 -- ============================================================================
 -- ONE-TIME correction script for the rental_2026.xlsx migration.
 -- Run this directly against production (psql, Render's DB console, etc.)
@@ -711,3 +716,4 @@ COMMIT;
 --   WHERE tc.created_at > now() - interval '1 hour'
 --   ORDER BY p.address;
 -- ============================================================================
+*/
