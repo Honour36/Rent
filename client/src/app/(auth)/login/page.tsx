@@ -1,7 +1,5 @@
 "use client";
 
-import { AccountYear } from "@/components/account-year";
-import { accountPath } from "@/lib/account-year";
 import { useState } from "react";
 import { Eye, EyeOff } from "@/components/icons";
 import Link from "next/link";
@@ -18,7 +16,6 @@ import { type User, useAuthStore } from "@/stores/auth.store";
 export default function LoginPage() {
   const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
-  const [year, setYear] = useState("current");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -33,7 +30,7 @@ export default function LoginPage() {
     if (res.success) {
       setUser((res as any).data?.user ?? (res as any).user);
       toast.success("Welcome back!");
-      window.location.href = accountPath(year);
+      window.location.href = "/dashboard/rent";
     } else if ((res as any).code === "EMAIL_NOT_VERIFIED") {
       toast.warning("Email not verified", { description: "A new code has been sent to your inbox." });
       router.push(`/verify-email?email=${encodeURIComponent(email)}`);
@@ -68,10 +65,6 @@ export default function LoginPage() {
                     {showPassword ? <EyeOff className="h-4 w-4 text-muted-foreground" /> : <Eye className="h-4 w-4 text-muted-foreground" />}
                   </Button>
                 </div>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="account-year">Account year</Label>
-                <AccountYear login value={year} onSelect={setYear} />
               </div>
             </CardContent>
             <CardFooter className="flex flex-col gap-3">

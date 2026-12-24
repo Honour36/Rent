@@ -2,7 +2,9 @@
 
 ## Account years
 
-Sign in with your usual email and password. **Current** opens the working register for the year in Zimbabwe. On 1 January 2027 it opens January 2027. You can also select a previous year at login or in the top bar. Choose **Preview** to check advances for next year. Use **Back to current register** to resume work.
+Sign in with your usual email and password to open the current rent register. The year changes automatically at midnight in Zimbabwe. On 1 January 2027 the register opens to January 2027.
+
+To switch years, click your **profile icon** in the top right or the profile at the bottom of the sidebar. Open **Account year** and choose a previous year, **Year view** for this year, or **Preview** for next year’s advances. Choose **Current register** from the same menu or use **Back to current register** to resume work.
 
 Each annual view is read-only. Search payments by property, tenant or receipt. Choose a month or payment type to narrow the results. Currency totals are separate. A December payment for January rent appears in January, with the original December payment date. Voids stay out of the totals. Staff can also review leases and dated activity. Managers can check statement status and trust entries.
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountYearMenu } from "@/components/account-year";
 import { useRouter } from "next/navigation";
 import { CircleUser, CreditCard, Bell, EllipsisVertical, LogOut } from "@/components/icons";
 
@@ -48,6 +49,7 @@ export function NavUser({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
+              aria-label="Sidebar profile menu"
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
@@ -81,6 +83,7 @@ export function NavUser({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <AccountYearMenu />
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => navigate("account")}>
                 <CircleUser className="mr-2 h-4 w-4" />

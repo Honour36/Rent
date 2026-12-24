@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountYearMenu } from "@/components/account-year";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Bell, CreditCard, LogOut } from "@/components/icons";
 
@@ -17,16 +18,11 @@ import { getInitials } from "@/lib/utils";
 import { apiClient } from "@/lib/api-client";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
-export function AccountSwitcher({
-  users: _users,
-}: {
-  readonly users?: ReadonlyArray<any>;
-}) {
+export function AccountSwitcher({ year }: { readonly year?: number }) {
   const router = useRouter();
   const currentUser = useCurrentUser();
 
   const displayName = currentUser?.name || currentUser?.email || "Agent";
-  const email = currentUser?.email || "";
   const avatar = currentUser?.avatar || "";
   const role = currentUser?.role || "agent";
 
@@ -42,7 +38,7 @@ export function AccountSwitcher({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger aria-label="Profile menu" className="cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-ring">
         <Avatar className="size-8 rounded-lg cursor-pointer">
           <AvatarImage src={avatar || undefined} alt={displayName} />
           <AvatarFallback>{getInitials(displayName)}</AvatarFallback>
@@ -62,6 +58,7 @@ export function AccountSwitcher({
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <AccountYearMenu year={year} />
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => navigate("account")}>
             <BadgeCheck className="mr-2 h-4 w-4" />

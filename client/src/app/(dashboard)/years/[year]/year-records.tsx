@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AccountYear } from "@/components/account-year";
 import { apiClient } from "@/lib/api-client";
 import { harareDate } from "@/lib/account-year";
 import { AccountSwitcher } from "../../dashboard/_components/sidebar/account-switcher";
@@ -309,10 +308,7 @@ export function YearRecords({ year }: { year: number }) {
         <a className="text-sm font-medium underline underline-offset-4" href="/dashboard/rent">
           Back to current register
         </a>
-        <div className="flex items-center gap-3">
-          <AccountYear value={String(year)} />
-          <AccountSwitcher />
-        </div>
+        <AccountSwitcher year={year} />
       </header>
       <div>
         <p className="mb-1 text-sm font-medium text-muted-foreground">{records?.account}</p>
