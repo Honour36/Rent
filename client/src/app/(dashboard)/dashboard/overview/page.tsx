@@ -40,20 +40,21 @@ export default function OverviewPage() {
           <CardContent>
             <div className="text-2xl font-bold">{kpis.totalProperties}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              {kpis.totalUnits} unit{kpis.totalUnits === 1 ? "" : "s"} total
+              {kpis.occupiedUnits} occupied · {kpis.vacantUnits} vacant
+              {kpis.maintenanceUnits > 0 && " · " + kpis.maintenanceUnits + " in maintenance"}
             </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Payments This Month</CardTitle>
+            <CardTitle className="text-sm font-medium">Rent for This Month</CardTitle>
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{kpis.paymentsThisMonthCount}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              {formatCurrency(kpis.paymentsThisMonthAmount, { currency: "USD" })} collected
+              {formatCurrency(kpis.paymentsThisMonthAmount, { currency: "USD" })} allocated
             </p>
           </CardContent>
         </Card>
@@ -86,8 +87,8 @@ export default function OverviewPage() {
       {/* Chart */}
       <Card className="col-span-4">
         <CardHeader>
-          <CardTitle>Rent Collection vs Due (6 Months)</CardTitle>
-          <CardDescription>Historical performance of your portfolio.</CardDescription>
+          <CardTitle>Rent collected and due</CardTitle>
+          <CardDescription>{chartData.length === 1 ? "This month" : "Most recent " + chartData.length + " months this year"}</CardDescription>
         </CardHeader>
         <CardContent className="pl-0">
           <div className="h-[300px] w-full mt-4">
@@ -107,8 +108,8 @@ export default function OverviewPage() {
                 <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `$${value}`} />
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
                 <Tooltip />
-                <Area type="monotone" dataKey="due" stroke="hsl(var(--muted-foreground))" fillOpacity={1} fill="url(#colorDue)" name="Rent Due" />
-                <Area type="monotone" dataKey="collected" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorCollected)" name="Collected" />
+                <Area dot={chartData.length === 1} type="monotone" dataKey="due" stroke="hsl(var(--muted-foreground))" fillOpacity={1} fill="url(#colorDue)" name="Rent Due" />
+                <Area dot={chartData.length === 1} type="monotone" dataKey="collected" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorCollected)" name="Collected" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -219,7 +220,7 @@ export default function OverviewPage() {
         {/* Recent Payments */}
         <Card>
           <CardHeader>
-            <CardTitle>Recent Payments</CardTitle>
+            <CardTitle>Recent Payments This Year</CardTitle>
             <CardDescription>The last 5 payments recorded.</CardDescription>
             <CardAction>
               <Link href="/dashboard/payments" className="text-xs font-medium text-primary hover:underline">

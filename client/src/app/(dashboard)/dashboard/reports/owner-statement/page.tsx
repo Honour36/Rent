@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import { accountYear, harareDate } from "@/lib/account-year";
 import { useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { Check, Download, FileText, Send } from "@/components/icons";
@@ -25,12 +26,13 @@ function OwnerStatementPageInner() {
   const { generateOwnerStatement, approveOwnerStatement, dispatchOwnerStatement, listOwnerStatements, loading } = useReports();
 
   const [selectedOwnerId, setSelectedOwnerId] = useState<string>(searchParams.get("ownerId") ?? "");
-  const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
-  const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
+  const [selectedMonth, setSelectedMonth] = useState<string>(String(Number(harareDate().slice(5, 7))));
+  const [selectedYear, setSelectedYear] = useState<string>(String(accountYear()));
 
   const [statementData, setStatementData] = useState<StatementData | null>(null);
   const [recentStatements, setRecentStatements] = useState<OwnerStatementDto[]>([]);
 
+  const yearStatements = recentStatements.filter(stmt => Number(stmt.period_year) === Number(selectedYear));
   const fetchRecent = async (ownerId: string) => {
     const list = await listOwnerStatements(ownerId);
     setRecentStatements(list);
@@ -89,7 +91,7 @@ function OwnerStatementPageInner() {
     return { value: String(i + 1), label: format(d, "MMMM") };
   });
 
-  const years = Array.from({ length: 5 }, (_, i) => String(new Date().getFullYear() - i));
+  const years = Array.from({ length: 5 }, (_, i) => String(accountYear() - i));
 
   return (
     <div className="flex flex-col gap-6">
@@ -136,7 +138,7 @@ function OwnerStatementPageInner() {
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">Year</label>
-                <Select value={selectedYear} onValueChange={setSelectedYear}>
+                <Select value={selectedYear} onValueChange={v => { setSelectedYear(v); setStatementData(null); }}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -152,11 +154,11 @@ function OwnerStatementPageInner() {
               Generate Statement
             </Button>
 
-            {recentStatements.length > 0 && (
+            {yearStatements.length > 0 && (
               <div className="mt-8">
                 <h3 className="mb-4 text-sm font-medium">Recent Statements for Owner</h3>
                 <div className="space-y-3">
-                  {recentStatements.map((stmt) => (
+                  {yearStatements.map((stmt) => (
                     <div key={stmt.id} className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">

@@ -9,6 +9,7 @@ export interface RentCollectionRequestDto {
   created_at: string;
   owner: { full_name: string };
   payment: {
+    period_year: number;
     amount_paid: string | number;
     currency: string;
     tenancy: { unit: { unit_number: string; property: { name: string } } };

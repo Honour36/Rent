@@ -12,6 +12,7 @@ const filters = ["All", "No entry", "Partial", "Paid", "Review", "Vacant"] as co
 type State = (typeof filters)[number];
 type Row = {
   unitId: string;
+  propertyId: string;
   unit: string;
   property: string;
   address: string | null;
@@ -224,12 +225,12 @@ export default function RentRegister() {
             type="month"
             value={period}
             disabled={locked}
-            min="2000-01"
+            min={data ? data.today.slice(0, 4) + "-01" : undefined}
             max={data?.today.slice(0, 7)}
             className={selectStyle}
             onChange={(e) => {
               const v = e.target.value;
-              if (v) {
+              if (v && data && v.slice(0, 4) === data.today.slice(0, 4)) {
                 setPeriod(v);
                 setData(null);
                 setError("");
@@ -261,7 +262,7 @@ export default function RentRegister() {
       {data && (
         <p className="text-sm text-muted-foreground">
           {historical
-            ? "Current active leases only. Check the original lease and use Other payment for earlier months. History includes former tenants."
+            ? "This register shows active leases. Choose an account year above to see former tenants and their payments."
             : "Confirm records money received today, " +
               data.today +
               ". For part payments, advances or paper receipts, choose Other."}
@@ -347,7 +348,7 @@ export default function RentRegister() {
                     {r.property}
                     {r.unit && r.unit !== "Main Unit" ? " · " + r.unit : ""}
                   </h2>
-                  <p className="mt-1 text-sm text-muted-foreground">{r.tenant || "No active tenant"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{r.tenant || (r.state === "Vacant" ? "Vacant" : "No tenant linked")}</p>
                 </div>
                 <div className="text-sm tabular-nums">
                   {r.currency && (
@@ -364,6 +365,9 @@ export default function RentRegister() {
                   {r.issue && <p className="mt-1.5 text-xs text-muted-foreground">{r.issue}</p>}
                 </div>
                 <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 text-sm font-medium md:col-span-1">
+                  {!r.tenancyId && r.state === "Review" && r.propertyId && (
+                    <Link className="underline" href={"/dashboard/properties/" + r.propertyId}>Review property</Link>
+                  )}
                   {r.receiptId && (
                     <Link className="underline" href={"/dashboard/receipts/" + r.receiptId}>
                       Receipt

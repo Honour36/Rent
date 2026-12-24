@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { cookies } from "next/headers";
 
+import { AccountYear } from "@/components/account-year";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { SIDEBAR_COLLAPSIBLE_VALUES, SIDEBAR_VARIANT_VALUES } from "@/lib/preferences/layout";
@@ -56,6 +57,7 @@ export default async function Layout({ children }: Readonly<{ children: ReactNod
                 orientation="vertical"
                 className="mx-2 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
               />
+              <AccountYear />
               <SearchDialog />
             </div>
             <div className="flex items-center gap-2">

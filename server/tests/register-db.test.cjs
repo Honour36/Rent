@@ -28,6 +28,9 @@ test('rent register transactions on PostgreSQL', { skip: !enabled }, async (t) =
   t.after(async () => {
     try {
       for (const table of [
+        'trustTransaction',
+        'maintenanceRequest',
+        'ownerStatement',
         'notification',
         'paymentChange',
         'rentCollectionRequest',
@@ -60,7 +63,12 @@ test('rent register transactions on PostgreSQL', { skip: !enabled }, async (t) =
     });
   async function user(role, accountId = account_id) {
     const actor = await db.user.create({
-      data: { account_id: accountId, email: randomUUID() + '@example.invalid', role, password_hash: 'unused' },
+      data: {
+        account_id: accountId,
+        email: randomUUID() + '@example.invalid',
+        role,
+        password_hash: 'unused',
+      },
     });
     return { sub: actor.id, accountId, role };
   }
@@ -129,7 +137,10 @@ test('rent register transactions on PostgreSQL', { skip: !enabled }, async (t) =
   });
   let payment;
   await t.test('simultaneous clicks create exactly one payment and receipt', async () => {
-    const outcomes = await Promise.allSettled([service.confirm(input, clerk), service.confirm(input, senior)]);
+    const outcomes = await Promise.allSettled([
+      service.confirm(input, clerk),
+      service.confirm(input, senior),
+    ]);
     assert.equal(outcomes.filter((r) => r.status === 'fulfilled').length, 1);
     assert.equal(outcomes.find((r) => r.status === 'rejected').reason.statusCode, 409);
     assert.equal(await count(), 1);
@@ -235,5 +246,109 @@ test('rent register transactions on PostgreSQL', { skip: !enabled }, async (t) =
     });
     assert.equal(record.recorded_by, admin.sub);
     assert.equal(Number(record.amount_paid), 400);
+  });
+
+  await t.test('years isolate allocated periods, voids, audit history, accounts and roles', async () => {
+    const { yearRecords } = require('../dist/services/year-records');
+    const y = String(year);
+    const prior = String(year - 1);
+    const next = String(year + 1);
+    const amount = {
+      account_id,
+      tenancy_id: tenancy.id,
+      payment_type: 'rent',
+      amount_paid: 75,
+      currency: 'USD',
+      recorded_by: admin.sub,
+      payment_date: start,
+      method: 'cash',
+      status: 'partial',
+    };
+    const late = await db.payment.create({ data: { ...amount, period_year: year - 1, period_month: 12 } });
+    const early = await db.payment.create({ data: { ...amount, period_year: year + 1, period_month: 1 } });
+    const priorPayments = await yearRecords(clerk, prior, 'payments');
+    assert.deepEqual(
+      priorPayments.payments.map((p) => p.id),
+      [late.id],
+    );
+    assert.equal(priorPayments.manager, false);
+    assert.deepEqual(
+      (await yearRecords(admin, next, 'payments')).payments.map((p) => p.id),
+      [early.id],
+    );
+    assert.equal((await yearRecords(other, prior, 'payments')).payments.length, 0);
+    assert.equal(
+      (await yearRecords(clerk, y, 'payments')).payments.some((p) => p.id === payment.id),
+      false,
+    );
+    assert.equal((await getReview(admin, year - 1)).changes.length, 0);
+    assert.ok((await getReview(admin, year)).changes.some((c) => c.payment_id === payment.id));
+    assert.deepEqual(
+      (await service.list(admin, { year: year - 1 })).map((p) => p.id),
+      [late.id],
+    );
+    await assert.rejects(yearRecords(clerk, y, 'reports'), /Manager/);
+    await assert.rejects(
+      yearRecords({ ...clerk, accountId: other.accountId }, y, 'payments'),
+      /access changed/,
+    );
+    await assert.rejects(yearRecords(admin, '2026junk', 'payments'));
+    await assert.rejects(yearRecords(admin, String(year + 2), 'payments'));
+    await assert.rejects(yearRecords(admin, y, 'bad-section'));
+    const jan = await reportsService.getCollectionRateReport(account_id, undefined, {
+      year: year + 1,
+      month: 1,
+    });
+    assert.deepEqual(
+      jan.map((m) => [m.year, m.month, m.collected]),
+      [[year + 1, 1, 75]],
+    );
+    const { dashboardService } = require('../dist/services/dashboard.service');
+    const home = await dashboardService.getOverview(account_id);
+    assert.ok(!home.recentPayments.some((p) => p.id === early.id || p.id === late.id));
+    assert.equal(home.kpis.paymentsThisMonthAmount, 480);
+    assert.ok(home.chartData.every((r) => r.name.endsWith('/' + y)));
+    const boundary = new Date(Date.UTC(year, 0, 1, -2));
+    for (const created_at of [new Date(+boundary - 1), boundary]) {
+      await db.trustTransaction.create({
+        data: { account_id, created_at, type: 'deposit', currency: 'USD', amount: 25 },
+      });
+      await db.maintenanceRequest.create({
+        data: {
+          account_id,
+          unit_id: unit.id,
+          logged_by: admin.sub,
+          created_at,
+          title: 'Check roof',
+          priority: 'high',
+          status: 'open',
+        },
+      });
+    }
+    await db.ownerStatement.create({
+      data: { account_id, owner_id: owner.id, period_year: year - 1, period_month: 12, status: 'draft' },
+    });
+    const reports = await yearRecords(senior, prior, 'reports');
+    assert.equal(reports.statements.length, 1);
+    assert.equal(reports.ledger.length, 1);
+    assert.equal((await yearRecords(admin, y, 'reports')).statements.length, 0);
+    assert.equal((await yearRecords(admin, y, 'reports')).ledger.length, 1);
+    assert.equal(
+      (await yearRecords(clerk, prior, 'activity')).activity.filter((e) => e.kind === 'Maintenance').length,
+      1,
+    );
+    assert.equal(
+      (await yearRecords(clerk, y, 'activity')).activity.filter((e) => e.kind === 'Maintenance').length,
+      1,
+    );
+    await db.tenancy.update({ where: { id: tenancy.id }, data: { status: 'ended' } });
+    assert.ok((await yearRecords(clerk, prior, 'leases')).leases.some((l) => l.id === tenancy.id));
+    const unlinked = (await getRegister(clerk)).rows.find((r) => r.unitId === unit.id);
+    assert.equal(unlinked.state, 'Review');
+    assert.equal(unlinked.issue, 'Occupied · link tenant');
+    assert.equal(unlinked.propertyId, prop.id);
+    await assert.rejects(service.confirm(input, clerk), /changed/);
+    await db.unit.update({ where: { id: unit.id }, data: { status: 'vacant' } });
+    assert.equal((await getRegister(clerk)).rows.find((r) => r.unitId === unit.id).state, 'Vacant');
   });
 });

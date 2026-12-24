@@ -20,7 +20,7 @@ export default function CollectionRateReportPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Collection Rate</h1>
-        <p className="text-muted-foreground mt-2">Monthly rent collection percentage over the last 6 months.</p>
+        <p className="text-muted-foreground mt-2">Monthly collection rates for up to six months of this account year.</p>
       </div>
 
       <Card>

@@ -123,12 +123,13 @@ class RentCollectionService {
    */
   async list(user: TokenPayload) {
     return prisma.rentCollectionRequest.findMany({
-      where: { account_id: user.accountId },
+      where: { account_id: user.accountId, payment: { account_id: user.accountId, voided_at: null } },
       orderBy: [{ status: 'asc' }, { scheduled_for: 'asc' }, { created_at: 'desc' }],
       include: {
         owner: { select: { full_name: true } },
         payment: {
           select: {
+            period_year: true,
             amount_paid: true,
             currency: true,
             tenancy: { select: { unit: { select: { unit_number: true, property: { select: { name: true } } } } } },

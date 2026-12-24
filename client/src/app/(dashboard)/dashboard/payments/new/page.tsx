@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { format } from "date-fns";
+import { harareDate } from "@/lib/account-year";
 import { ArrowLeft, MessageCircle, FileText, ExternalLink, CheckCircle2, Printer } from "@/components/icons";
 
 import { usePayments, CreatePaymentDto } from "@/hooks/usePayments";
@@ -49,12 +49,13 @@ export default function RecordPaymentPage() {
       rentAmount: t.activeTenancy!.rent_amount,
     }));
 
+  const today = harareDate();
   const [formData, setFormData] = useState<Partial<CreatePaymentDto>>({
     currency: "USD",
     method: "cash",
-    periodMonth: new Date().getMonth() + 1,
-    periodYear: new Date().getFullYear(),
-    paymentDate: format(new Date(), "yyyy-MM-dd"),
+    periodMonth: Number(today.slice(5, 7)),
+    periodYear: Number(today.slice(0, 4)),
+    paymentDate: today,
   });
   const [selectedTenancy, setSelectedTenancy] = useState<(typeof activeTenancies)[0] | null>(null);
   const { getSignedUrl } = useReceipts();

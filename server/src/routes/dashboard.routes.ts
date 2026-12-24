@@ -7,6 +7,7 @@ const router = Router();
 // Protect all dashboard routes
 router.use(authenticate);
 
+router.get('/years/:year/:section', dashboardController.records);
 router.get('/overview', dashboardController.getOverview);
 
 export { router as dashboardRouter };

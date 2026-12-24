@@ -142,7 +142,7 @@ export default function Reconciliation() {
             ))}
           </section>
           <h2 className="text-xl font-semibold">Latest corrections</h2>
-          <p className="text-sm text-muted-foreground">Up to 100 recent changes across all years.</p>
+          <p className="text-sm text-muted-foreground">Up to 100 recent changes to payments allocated to {year}.</p>
           <section className="divide-y rounded-xl border bg-card">
             {review.changes.length === 0 && <p className="p-5 text-sm">No corrections recorded.</p>}
             {review.changes.map((c) => (

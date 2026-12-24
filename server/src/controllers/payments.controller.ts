@@ -1,3 +1,5 @@
+import { yearInput } from '../services/year-records';
+import { currentPeriod } from '../services/account-year';
 import { Request, Response } from 'express';
 import { paymentsService, CreatePaymentSchema, EditPayment } from '../services/payments.service';
 import { TokenPayload } from '../middleware/auth.middleware';
@@ -22,14 +24,24 @@ export class PaymentsController {
     try {
       const user = (req as any).user as TokenPayload;
       const { tenancyId, propertyId, status, tenantId } = req.query;
+      const requested = req.query.year;
+      const year =
+        requested === 'all'
+          ? undefined
+          : requested === undefined || requested === 'current'
+            ? currentPeriod().year
+            : yearInput.parse(requested);
       const payments = await paymentsService.list(user, {
+        year,
         tenancyId: tenancyId as string,
         propertyId: propertyId as string,
         status: status as string,
         tenantId: tenantId as string,
       });
-      res.json({ success: true, data: payments });
-    } catch {
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data: payments });
+    } catch (err) {
+      if (err instanceof ZodError)
+        return res.status(422).json({ success: false, error: 'Select a valid year.' });
       res.status(500).json({ success: false, error: 'Unable to load payments. Please try again.' });
     }
   }
@@ -82,12 +94,10 @@ export class PaymentsController {
   async confirm(req: Request, res: Response) {
     try {
       const result = await paymentsService.confirm(QuickPayment.parse(req.body), (req as any).user);
-      res
-        .status(201)
-        .json({
-          success: true,
-          data: { paymentId: result.receipt.payment_id, number: result.receipt.receipt_number },
-        });
+      res.status(201).json({
+        success: true,
+        data: { paymentId: result.receipt.payment_id, number: result.receipt.receipt_number },
+      });
     } catch (err) {
       fail(res, err);
     }

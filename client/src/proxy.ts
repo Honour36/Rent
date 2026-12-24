@@ -7,7 +7,7 @@ export function proxy(request: NextRequest) {
   const hasToken = request.cookies.has('refresh_token') || request.cookies.has('access_token');
 
   // If going to dashboard without token, redirect to login
-  if (pathname.startsWith('/dashboard') && !hasToken) {
+  if ((pathname.startsWith('/dashboard') || pathname.startsWith('/years/')) && !hasToken) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 

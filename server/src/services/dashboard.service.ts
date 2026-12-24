@@ -1,10 +1,12 @@
+import { currentPeriod, overviewKey } from './account-year';
 import { prisma } from '../db/prisma';
 import { cacheGet, cacheSet } from '../db/redis';
 import { reportsService } from './reports.service';
 
 export class DashboardService {
   async getOverview(accountId: string) {
-    const cacheKey = `dashboard:overview:${accountId}`;
+    const period = currentPeriod();
+    const cacheKey = overviewKey(accountId, period);
     const cached = await cacheGet(cacheKey);
     if (cached) {
       return JSON.parse(cached);
@@ -23,15 +25,10 @@ export class DashboardService {
     const vacantUnits = units.filter(u => u.status === 'vacant').length;
     const maintenanceUnits = units.filter(u => u.status === 'maintenance').length;
 
-    // 1b. Payments recorded this calendar month (replaces the Total Units KPI
-    // card on the Overview page - "Total Units" duplicated info already
-    // shown on the Properties page, whereas payment activity is the number
-    // agents actually want to see at a glance here).
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    // Use the same rent allocation as the register, including early and late payments.
     const paymentsThisMonth = await prisma.payment.findMany({
-      where: { account_id: accountId, voided_at: null, payment_type: 'rent', payment_date: { gte: monthStart, lt: monthEnd } },
+      where: { account_id: accountId, voided_at: null, payment_type: 'rent',
+        period_year: period.year, period_month: period.month },
       select: { amount_paid: true, currency: true },
     });
     const paymentsThisMonthCount = paymentsThisMonth.length;
@@ -48,8 +45,8 @@ export class DashboardService {
     const arrearsAmount = arrearsReport.reduce((sum, a) => sum + Number(a.amountOwed), 0);
 
     // 3. Collection Rate (Current Month) and 6-month chart
-    const collectionRates = await reportsService.getCollectionRateReport(accountId);
-    // collectionRates returns 6 months, where the first element (index 0) is the current month
+    const collectionRates = await reportsService.getCollectionRateReport(accountId, undefined, period);
+    // Up to six months in the current year, newest first.
     const currentMonthRate = collectionRates[0]?.rate || 0;
     
     // Sort for charting (oldest to newest)
@@ -88,7 +85,7 @@ export class DashboardService {
 
     // 6. Recent Payments
     const recentPayments = await prisma.payment.findMany({
-      where: { account_id: accountId, voided_at: null },
+      where: { account_id: accountId, period_year: period.year, voided_at: null },
       include: {
         tenancy: {
           include: {

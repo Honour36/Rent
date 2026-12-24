@@ -52,6 +52,7 @@ export function usePayments() {
     setLoading(true);
     setError("");
     const searchParams = new URLSearchParams();
+    if (filters.year) searchParams.set("year", filters.year);
     if (filters.status) searchParams.set("status", filters.status);
     if (filters.tenancyId) searchParams.set("tenancyId", filters.tenancyId);
     if (filters.tenantId) searchParams.set("tenantId", filters.tenantId);

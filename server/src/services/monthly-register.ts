@@ -1,3 +1,4 @@
+import { localDate } from './account-year';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../db/prisma';
@@ -28,14 +29,7 @@ export const QuickPayment = Period.extend({
 }).strict();
 export type Quick = z.infer<typeof QuickPayment>;
 
-export function localDate(now = new Date()) {
-  return new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Africa/Harare',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-}
+export { localDate } from './account-year';
 
 const periodName = (year: number, month: number) => String(year) + '-' + String(month).padStart(2, '0');
 export const cents = (v: unknown) => Math.round(Number(v) * 100);
@@ -67,7 +61,7 @@ export function registerUnits(
       id: true,
       unit_number: true,
       status: true,
-      property: { select: { name: true, address: true } },
+      property: { select: { id: true, name: true, address: true } },
       tenancies: {
         where: { account_id, status: 'active', tenant: { account_id } },
         select: {
@@ -113,7 +107,8 @@ export function registerRow(u: RegisterUnit, period: string, today: string) {
   const vacant = !t && u.status === 'vacant';
   let issue = '';
   if (!vacant) {
-    if (u.tenancies.length !== 1 || u.status !== 'occupied') issue = 'Verify occupancy';
+    if (!t && u.status === 'occupied') issue = 'Occupied · link tenant';
+    else if (u.tenancies.length !== 1 || u.status !== 'occupied') issue = 'Verify occupancy';
     else if (t.lease_end && t.lease_end < t.lease_start) issue = 'Check lease dates';
     else if (
       t.lease_start.toISOString().slice(0, 7) > period ||
@@ -129,6 +124,7 @@ export function registerRow(u: RegisterUnit, period: string, today: string) {
   }
   return {
     unitId: u.id,
+    propertyId: u.property.id,
     property: u.property.name,
     address: u.property.address,
     unit: u.unit_number,
@@ -184,17 +180,17 @@ export async function getReview(user: TokenPayload, year: number) {
   if (!['admin', 'senior_agent'].includes(role)) throw new RegisterError('Manager access required.', 403);
   if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new RegisterError('Check the year.', 422);
   const account_id = user.accountId;
-  const [actors, payments, changes] = await Promise.all([
+  const [actors, yearPayments] = await Promise.all([
     prisma.user.findMany({ where: { account_id }, select: { id: true } }),
     prisma.payment.findMany({
       where: {
         account_id,
         period_year: year,
-        voided_at: null,
         tenancy: { account_id, unit: { account_id, property: { account_id } } },
       },
       select: {
         id: true,
+        voided_at: true,
         payment_type: true,
         period_month: true,
         recorded_by: true,
@@ -202,12 +198,21 @@ export async function getReview(user: TokenPayload, year: number) {
         amount_paid: true,
         reference: true,
         receipts: { where: { account_id }, select: { receipt_number: true } },
-        tenancy: { select: { unit: { select: { unit_number: true, property: { select: { name: true } } } } } },
+        tenancy: {
+          select: { unit: { select: { unit_number: true, property: { select: { name: true } } } } },
+        },
       },
       orderBy: { period_month: 'asc' },
     }),
-    prisma.paymentChange.findMany({ where: { account_id }, orderBy: { created_at: 'desc' }, take: 100 }),
   ]);
+  // Corrections belong to the allocated year even if entered after year-end.
+  // Include voided IDs for the audit trail, never for the active totals.
+  const changes = await prisma.paymentChange.findMany({
+    where: { account_id, payment_id: { in: yearPayments.map((p) => p.id) } },
+    orderBy: { created_at: 'desc' },
+    take: 100,
+  });
+  const payments = yearPayments.filter((p) => !p.voided_at);
   const staff = new Set(actors.map((a) => a.id));
   const counts = new Map<string, number>();
   const indexed = payments.map((p) => {

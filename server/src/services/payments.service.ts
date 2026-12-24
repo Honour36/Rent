@@ -1,3 +1,4 @@
+import { overviewKey } from './account-year';
 import { randomBytes } from 'node:crypto';
 import { checkActor, cents, localDate, verifyQuick, type Quick, RegisterError } from './monthly-register';
 import { redis } from '../db/redis';
@@ -48,7 +49,7 @@ function rentStatus(amount: number, rent: number, day: number | null, year: numb
 }
 
 async function invalidate(accountId: string) {
-  await redis?.del('dashboard:overview:' + accountId).catch(() => undefined);
+  await redis?.del(overviewKey(accountId)).catch(() => undefined);
 }
 
 export const EditPayment = z
@@ -81,12 +82,13 @@ export class PaymentsService {
 
   async list(
     user: TokenPayload,
-    filters: { tenancyId?: string; propertyId?: string; status?: string; tenantId?: string },
+    filters: { year?: number; tenancyId?: string; propertyId?: string; status?: string; tenantId?: string },
   ) {
     return await prisma.payment.findMany({
       where: {
         account_id: user.accountId,
         voided_at: null,
+        period_year: filters.year,
         ...(filters.tenancyId && { tenancy_id: filters.tenancyId }),
         ...(filters.status && { status: filters.status }),
         ...(filters.propertyId && { tenancy: { unit: { property_id: filters.propertyId } } }),

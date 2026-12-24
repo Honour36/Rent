@@ -1,6 +1,8 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { accountYear } from "@/lib/account-year";
+import { RecordYear } from "@/components/account-year";
 import { format } from "date-fns";
 import { Building2, UserCheck, Phone, Mail, Landmark, ArrowLeft, Download, FileCheck, FileText } from "@/components/icons";
 import Link from "next/link";
@@ -21,7 +23,9 @@ export default function OwnerDetailPage({ params }: PageProps) {
   const { id } = resolvedParams;
   const { owner, loading, error } = useOwner(id);
   const { listOwnerStatements } = useReports();
-  const [statements, setStatements] = useState<OwnerStatementDto[]>([]);
+  const [year, setYear] = useState(() => String(accountYear()));
+  const [allStatements, setStatements] = useState<OwnerStatementDto[]>([]);
+  const statements = allStatements.filter(row => year === "all" || String(row.period_year) === year);
   const [statementsLoading, setStatementsLoading] = useState(true);
 
   useEffect(() => {
@@ -210,13 +214,14 @@ export default function OwnerDetailPage({ params }: PageProps) {
           </Link>
         </CardHeader>
         <CardContent>
+          <RecordYear label="Statement year" value={year} onSelect={setYear} />
           {statementsLoading ? (
             <div className="flex h-32 items-center justify-center rounded-lg border border-dashed border-border">
               <p className="text-sm text-muted-foreground">Loading statements...</p>
             </div>
           ) : statements.length === 0 ? (
             <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border">
-              <p className="text-sm text-muted-foreground">No statements generated yet.</p>
+              <p className="text-sm text-muted-foreground">No statements for this selection.</p>
               <Link href={`/dashboard/reports/owner-statement?ownerId=${owner.id}`}>
                 <Button variant="link" size="sm" className="h-auto p-0">Generate the first one</Button>
               </Link>

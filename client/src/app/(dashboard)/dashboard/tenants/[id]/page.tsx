@@ -1,5 +1,7 @@
 "use client";
 
+import { accountYear } from "@/lib/account-year";
+import { RecordYear } from "@/components/account-year";
 import { use, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -87,6 +89,7 @@ export default function TenantDetailPage({ params }: PageProps) {
   const { id } = resolvedParams;
   const { tenant, loading, error, refetch } = useTenant(id);
   const { getLeaseSignedUrl, generateLease } = useTenancies();
+  const [paymentYear, setPaymentYear] = useState(() => String(accountYear()));
   const [leaseLoading, setLeaseLoading] = useState(false);
 
   if (loading) {
@@ -138,7 +141,7 @@ export default function TenantDetailPage({ params }: PageProps) {
   };
 
   const allPayments = tenant.tenancies.flatMap((t) =>
-    t.payments.map((p) => ({
+    t.payments.filter(p => paymentYear === "all" || String(p.period_year) === paymentYear).map((p) => ({
       ...p,
       tenancyId: t.id,
       unitNumber: t.unit.unit_number,
@@ -320,13 +323,14 @@ export default function TenantDetailPage({ params }: PageProps) {
             Payment History
           </CardTitle>
           <CardDescription>
-            All recorded payments across all tenancies for this tenant.
+            Payments for the selected year across this tenant’s leases.
           </CardDescription>
+          <RecordYear label="Tenant payment year" value={paymentYear} onSelect={setPaymentYear} />
         </CardHeader>
         <CardContent>
           {allPayments.length === 0 ? (
             <div className="flex h-32 items-center justify-center rounded-lg border border-dashed border-border">
-              <p className="text-sm text-muted-foreground">No payments recorded yet.</p>
+              <p className="text-sm text-muted-foreground">No payments found for this selection.</p>
             </div>
           ) : (
             <div className="rounded-md border border-border">
@@ -380,7 +384,7 @@ export default function TenantDetailPage({ params }: PageProps) {
                       <TableCell>{paymentStatusBadge(payment.status)}</TableCell>
                       <TableCell className="text-right">
                         {payment.receipts.length > 0 ? (
-                          <Link href={`/dashboard/receipts/${payment.receipts[0].id}`}>
+                          <Link href={`/dashboard/receipts/${payment.id}`}>
                             <Button variant="ghost" size="sm">
                               #{payment.receipts[0].receipt_number}
                             </Button>

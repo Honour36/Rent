@@ -5,11 +5,15 @@ import { useReports, MaintenanceReportItem } from "@/hooks/useReports";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { format } from "date-fns";
+import { accountYear, harareDate } from "@/lib/account-year";
+import { RecordYear } from "@/components/account-year";
 
 export default function MaintenanceReportPage() {
   const { getMaintenanceReport, loading, error } = useReports();
-  const [data, setData] = useState<MaintenanceReportItem[]>([]);
+  const [year, setYear] = useState(() => String(accountYear()));
+  const [rows, setData] = useState<MaintenanceReportItem[]>([]);
+
+  const data = rows.filter(row => year === "all" || harareDate(new Date(row.loggedDate)).slice(0, 4) === year);
 
   useEffect(() => {
     getMaintenanceReport().then(setData);
@@ -22,6 +26,7 @@ export default function MaintenanceReportPage() {
         <p className="text-muted-foreground mt-2">Log of maintenance requests, costs, and resolution times.</p>
       </div>
 
+      <RecordYear label="Report year" value={year} onSelect={setYear} />
       <Card>
         <CardHeader>
           <CardTitle>Maintenance Log</CardTitle>
@@ -48,7 +53,7 @@ export default function MaintenanceReportPage() {
                 ) : (
                   data.map((item) => (
                     <TableRow key={item.requestId}>
-                      <TableCell>{format(new Date(item.loggedDate), "dd MMM yy")}</TableCell>
+                      <TableCell>{harareDate(new Date(item.loggedDate))}</TableCell>
                       <TableCell>{item.propertyName}, Unit {item.unitNumber}</TableCell>
                       <TableCell className="font-medium">{item.title}</TableCell>
                       <TableCell>

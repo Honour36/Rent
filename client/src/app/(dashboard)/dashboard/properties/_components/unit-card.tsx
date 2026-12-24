@@ -124,7 +124,7 @@ export function UnitCard({ unit, onChanged }: UnitCardProps) {
                 <span className="font-medium text-foreground">Details:</span>{" "}
                 {unit.bedrooms || 0} Bed, {unit.bathrooms || 0} Bath
               </div>
-              <div className="opacity-0">Placeholder</div>
+              {status === "occupied" && !activeTenancy && <p className="text-amber-700 dark:text-amber-300">Occupied. Link the tenant and lease before recording rent.</p>}
             </>
           )}
         </div>

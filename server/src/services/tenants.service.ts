@@ -1,3 +1,4 @@
+import { currentPeriod } from './account-year';
 import { leaseBalance } from './lease-balance';
 import { z } from 'zod';
 import { prisma } from '../db/prisma';
@@ -56,6 +57,7 @@ export class TenantsService {
 
   async list(user: TokenPayload) {
     const now = new Date();
+    const period = currentPeriod(now);
 
 
     const tenants = await prisma.tenant.findMany({
@@ -80,7 +82,7 @@ export class TenantsService {
 
     return tenants.map((t) => {
       const activeTenancy = t.tenancies[0] ?? null;
-      const currentPayment = activeTenancy?.payments[0] ?? null;
+      const currentPayment = activeTenancy?.payments.find(p => p.period_year === period.year && p.period_month === period.month) ?? null;
       const hasArrears = activeTenancy
         ? leaseBalance(activeTenancy, now).computedBalance + Number(activeTenancy.arrears_adjustment) > 0
         : false;

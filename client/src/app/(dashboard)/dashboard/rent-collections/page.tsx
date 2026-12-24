@@ -2,12 +2,17 @@
 
 import { Calendar as CalendarIcon, Clock, DollarSign, Loader2 } from "@/components/icons";
 
+import { useState } from "react";
+import { RecordYear } from "@/components/account-year";
+import { accountYear } from "@/lib/account-year";
 import { useRentCollections } from "@/hooks/useRentCollections";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 
 export default function RentCollectionsPage() {
-  const { requests, loading, error } = useRentCollections();
+  const { requests: all, loading, error } = useRentCollections();
+  const [year, setYear] = useState(() => String(accountYear()));
+  const requests = all.filter(r => year === "all" || String(r.payment.period_year) === year);
 
   const scheduled = requests
     .filter((r) => r.status === "scheduled" && r.scheduled_for)
@@ -21,6 +26,15 @@ export default function RentCollectionsPage() {
         <p className="text-sm text-muted-foreground">
           When each owner has said they'll collect the rent that's come in for their property.
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <RecordYear label="Collection rent year" value={year} onSelect={setYear} />
+        {requests.length < all.length && (
+          <button className="text-sm underline" onClick={() => setYear("all")}>
+            Show {all.length - requests.length} from other years
+          </button>
+        )}
       </div>
 
       {loading && (
@@ -41,7 +55,7 @@ export default function RentCollectionsPage() {
                     <CardContent className="flex items-center justify-between py-4">
                       <div>
                         <p className="font-medium">
-                          {r.payment.tenancy.unit.property.name} - {r.payment.tenancy.unit.unit_number}
+                          {r.payment.tenancy.unit.property.name} - {r.payment.tenancy.unit.unit_number} · {r.payment.period_year}
                         </p>
                         <p className="text-sm text-muted-foreground">Owner: {r.owner.full_name}</p>
                         {r.notes && <p className="text-sm text-muted-foreground mt-1">"{r.notes}"</p>}
@@ -78,7 +92,7 @@ export default function RentCollectionsPage() {
                     <CardContent className="flex items-center justify-between py-3">
                       <div>
                         <p className="font-medium text-sm">
-                          {r.payment.tenancy.unit.property.name} - {r.payment.tenancy.unit.unit_number}
+                          {r.payment.tenancy.unit.property.name} - {r.payment.tenancy.unit.unit_number} · {r.payment.period_year}
                         </p>
                         <p className="text-xs text-muted-foreground">Owner: {r.owner.full_name}</p>
                       </div>

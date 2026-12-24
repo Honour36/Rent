@@ -1,3 +1,4 @@
+import { currentPeriod } from './account-year';
 import { leaseBalance } from './lease-balance';
 import { rentTotal } from './rent-total';
 import { z } from 'zod';
@@ -561,20 +562,11 @@ export class ReportsService {
     }));
   }
 
-  async getCollectionRateReport(accountId: string, propertyId?: string) {
-    const now = new Date();
-    const currentMonth = now.getMonth() + 1;
-    const currentYear = now.getFullYear();
-    
+  async getCollectionRateReport(accountId: string, propertyId?: string, period = currentPeriod()) {
     const report = [];
-    for (let i = 0; i < 6; i++) {
-      let m = currentMonth - i;
-      let y = currentYear;
-      if (m <= 0) {
-        m += 12;
-        y -= 1;
-      }
-      
+    const y = period.year;
+    for (let i = 0; i < Math.min(6, period.month); i++) {
+      const m = period.month - i;
       const payments = await prisma.payment.findMany({
         where: {
           account_id: accountId,
@@ -587,7 +579,7 @@ export class ReportsService {
 
       const collected = payments.reduce((sum, p) => sum + Number(p.amount_paid), 0);
       
-      const startOfMonth = new Date(y, m - 1, 1);
+      const startOfMonth = new Date(Date.UTC(y, m - 1, 1));
       const tenancies = await prisma.tenancy.findMany({
         where: {
           account_id: accountId,

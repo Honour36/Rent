@@ -1,3 +1,5 @@
+import { overviewKey } from './account-year';
+import { redis } from '../db/redis';
 import { z } from 'zod';
 import { prisma } from '../db/prisma';
 import { TokenPayload } from '../middleware/auth.middleware';
@@ -63,6 +65,7 @@ export class UnitsService {
         bathrooms: data.bathrooms,
       },
     });
+    await redis?.del(overviewKey(user.accountId)).catch(() => undefined);
     return unit;
   }
 }

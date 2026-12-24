@@ -4,11 +4,15 @@ import { useEffect, useState } from "react";
 import { useReports, TrustLedgerReportItem } from "@/hooks/useReports";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { format } from "date-fns";
+import { accountYear, harareDate } from "@/lib/account-year";
+import { RecordYear } from "@/components/account-year";
 
 export default function TrustLedgerReportPage() {
   const { getTrustLedgerReport, loading, error } = useReports();
-  const [data, setData] = useState<TrustLedgerReportItem[]>([]);
+  const [year, setYear] = useState(() => String(accountYear()));
+  const [rows, setData] = useState<TrustLedgerReportItem[]>([]);
+
+  const data = rows.filter(row => year === "all" || harareDate(new Date(row.date)).slice(0, 4) === year);
 
   useEffect(() => {
     getTrustLedgerReport().then(setData);
@@ -18,9 +22,10 @@ export default function TrustLedgerReportPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Trust Account Ledger</h1>
-        <p className="text-muted-foreground mt-2">Log of all trust transactions.</p>
+        <p className="text-muted-foreground mt-2">Trust transactions by posting year.</p>
       </div>
 
+      <RecordYear label="Report year" value={year} onSelect={setYear} />
       <Card>
         <CardHeader>
           <CardTitle>Transactions</CardTitle>
@@ -47,7 +52,7 @@ export default function TrustLedgerReportPage() {
                 ) : (
                   data.map((item) => (
                     <TableRow key={item.transactionId}>
-                      <TableCell>{format(new Date(item.date), "dd MMM yyyy")}</TableCell>
+                      <TableCell>{harareDate(new Date(item.date))}</TableCell>
                       <TableCell className="capitalize">{item.type.replace('_', ' ')}</TableCell>
                       <TableCell>{item.ownerName}</TableCell>
                       <TableCell>{item.tenantName} (Unit {item.unitNumber})</TableCell>
